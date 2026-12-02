@@ -100,7 +100,7 @@ active <- function(d, fmt = NULL) {
     distinct()
 }
 
-active_nights <- bind_rows(active(cm24), active(cm25), active(cm26),
+active_nights <- bind_rows(active(cm24), active(cm25), active(cm26), active(cmw),
                     active(on24), active(on25), active(on26, fmt = "%d/%m/%Y")) %>%
   distinct() %>% 
   filter(DATE.12 >= as.Date("2024-06-15"))
@@ -325,9 +325,9 @@ plot_year <- function(y, data = all_dates) {
   
   ggplot(d, aes(x = DATE.12, y = Site, color = Type)) +
     geom_point(size = 2) +
-    scale_color_manual(values = c(Observed = "green4", NoData = "darkgrey", Missing = "red"),
+    scale_color_manual(values = c(Observed = "aquamarine4", NoData = "darkgrey", Missing = "red"),
                        drop = FALSE) +
-    scale_x_date(limits = as.Date(c(paste0(y, "-01-01"), paste0(y, "-12-31"))),
+    scale_x_date(limits = as.Date(c(paste0(y, "-01-01"), paste0(y, "-07-31"))),
                  date_breaks = "1 month", date_labels = "%b",
                  expand = expansion(mult = 0.01)) +
     scale_y_discrete(expand = expansion(mult = c(0.01, 0.01))) +
@@ -336,7 +336,7 @@ plot_year <- function(y, data = all_dates) {
     theme_minimal()
 }
 
-plot_year(2024)
+plot_year(2026)
 
 
 # more nights are nobats, have to make a new nobats file to get the correct 
@@ -758,12 +758,12 @@ ggplot(daily26_spp, aes(DATE, activity_min, color = autoid, fill = autoid)) +
 
 # activity minutes in 7 sites that were up all winter 2025/2026 from 2024-2026------------
 
-sites <- c("CM-03", "CM-04", "CM-05", "CM-06", "CM-17", "CM-21", "CM-56")
+sites <- c("CM-03", "CM-04", "CM-05", "CM-06", "CM-09", "CM-17", "CM-21", "CM-56")
 start <- as.Date("2024-06-20")
 end   <- as.Date("2026-07-30")
 
-# automatic IDs 
-auto_7sites <- bind_rows(
+# automatic IDs - PNAT
+autoid_7sites <- bind_rows(
   cm24 %>% 
     filter(Site %in% sites),
   cm25 %>% 
@@ -772,7 +772,7 @@ auto_7sites <- bind_rows(
     # datetime border here
     filter(Site %in% sites, datetime >= as.POSIXct("2026-04-24 00:00:00", tz = "Europe/Oslo"))
 ) %>%
-  filter(autoid == "PIPNAT", MATCH_RATIO > 0.5) %>%
+  filter(autoid == "PIPNAT", MATCH.RATIO > 0.5) %>%
   select(Site, datetime)
 
 # manual IDs
@@ -780,7 +780,7 @@ manualw <- cmw %>%
   filter(manual == "PNAT") %>%
   select(Site, datetime)
 
-all_7sites <- bind_rows(auto_7sites, manualw) %>%
+all_7sites <- bind_rows(autoid_7sites, manualw) %>%
   mutate(minute = floor_date(datetime, "minute")) %>%
   distinct(Site, minute) %>%                 # also removes duplicates
   mutate(DATE = as.Date(minute, tz = "Europe/Oslo")) %>%
@@ -832,7 +832,7 @@ auto_7sites_auto <- bind_rows(
     filter(Site %in% sites),
   cmw
 ) %>%
-  filter(autoid == "PIPNAT", MATCH_RATIO > 0.5) %>%
+  filter(autoid == "PIPNAT", MATCH.RATIO > 0.5) %>%
   select(Site, datetime)
 
 all_7sites_auto <- auto_7sites_auto %>%
@@ -917,16 +917,16 @@ fit_curve <- function(daily) {
 base <- bind_rows(cm24 %>% filter(Site %in% sites),
                   cm25 %>% filter(Site %in% sites),
                   cm26 %>% filter(Site %in% sites, datetime >= border)) %>%
-  filter(autoid == "PIPNAT", MATCH_RATIO > 0.5) %>%
+  filter(autoid == "PIPNAT", MATCH.RATIO > 0.5) %>%
   select(Site, datetime)
 
 # the only part that differs: cmw
 cmw_manual <- cmw %>% filter(Site %in% sites, manual== "PNAT") %>% select(Site, datetime)
-cmw_auto   <- cmw %>% filter(Site %in% sites, autoid == "PIPNAT", MATCH_RATIO > 0.5) %>% select(Site, datetime)
+cmw_auto   <- cmw %>% filter(Site %in% sites, autoid == "PIPNAT", MATCH.RATIO > 0.5) %>% select(Site, datetime)
 
 all_7sites      <- make_daily(bind_rows(base, cmw_manual))
 all_7sites_auto <- make_daily(bind_rows(base, cmw_auto))
-stopifnot(nrow(all_7sites) == 5397, nrow(all_7sites_auto) == 5397)
+stopifnot(nrow(all_7sites) == 6168, nrow(all_7sites_auto) == 6168)
 
 fm <- fit_curve(all_7sites)
 fa <- fit_curve(all_7sites_auto)
@@ -939,7 +939,10 @@ ggplot(both, aes(DATE, fit, color = src, fill = src)) +
   geom_line(linewidth = 1) +
   theme_minimal()
 
-# compare years for 7 locations for activity peaks:
+
+
+## compare years for 7 locations for activity peaks:-------
+### PNAT-----------
 compare <- all_7sites_auto %>%
   mutate(
     DATE = as.Date(DATE),
@@ -1012,6 +1015,533 @@ ggplot(compare_mean,
     colour = "Year"
   ) +
   theme_minimal()
+
+ggplot(compare_mean,
+       aes(x = period_day, y = activity_min,
+           colour = factor(year), fill = factor(year), group = year)) +
+  geom_point(alpha = 0.25, size = 1.2) +
+  geom_smooth(method = "loess", span = 0.3, linewidth = 1, alpha = 0.15) +
+  scale_x_date(date_labels = "%d.%m", date_breaks = "1 month") +
+  coord_cartesian(ylim = c(0, NA)) +
+  labs(title = "Average activity across all sites",
+       x = "Date", y = "Mean activity (minutes)",
+       colour = "Year", fill = "Year") +
+  theme_minimal()
+
+## with DATE-12 for pnat
+
+night_of <- function(dt) as.Date(dt - 12 * 3600, tz = "Europe/Oslo")
+
+mean(night_of(cm24$datetime) == as.Date(cm24$DATE.12), na.rm = TRUE)
+
+
+nightly <- auto_7sites_auto %>%                    # Site, datetime
+  filter(Site %in% sites) %>%
+  mutate(Site    = as.character(Site),
+         minute  = floor_date(datetime, "minute"),
+         DATE.12 = night_of(datetime)) %>%         # or use your DATE.12 column
+  distinct(Site, DATE.12, minute) %>%
+  count(Site, DATE.12, name = "activity_min")
+
+nightly_eff <- active_all %>%
+  filter(Site %in% sites) %>%
+  distinct(Site, DATE.12) %>%
+  left_join(nightly, by = c("Site", "DATE.12")) %>%
+  mutate(activity_min = replace_na(activity_min, 0))
+
+compare <- nightly_eff %>%
+  mutate(year = year(DATE.12)) %>%
+  filter(year %in% 2024:2026,
+         DATE.12 >= make_date(year, 8, 1),
+         DATE.12 <= make_date(year, 12, 1)) %>%
+  mutate(period_day = make_date(2000, month(DATE.12), day(DATE.12))) %>%
+  select(Site, year, period_day, activity_min)
+
+compare_mean <- compare %>%
+  group_by(year, period_day) %>%
+  summarise(activity_min = mean(activity_min), n_sites = n(), .groups = "drop")
+
+ggplot(compare_mean,
+       aes(x = period_day,
+           y = activity_min,
+           colour = factor(year),
+           group = year)) +
+  geom_line(linewidth = 1) +
+  scale_x_date(
+    date_labels = "%d.%m",
+    date_breaks = "1 month"
+  ) +
+  labs(
+    title = "Average activity across all sites",
+    x = "Date",
+    y = "Mean activity (minutes)",
+    colour = "Year"
+  ) +
+  theme_minimal()
+
+ggplot(compare_mean,
+       aes(x = period_day, y = activity_min,
+           colour = factor(year), fill = factor(year), group = year)) +
+  geom_point(alpha = 0.25, size = 1.2) +
+  geom_smooth(method = "loess", span = 0.3, linewidth = 1, alpha = 0.15) +
+  scale_x_date(date_labels = "%d.%m", date_breaks = "1 month") +
+  coord_cartesian(ylim = c(0, NA)) +
+  labs(title = "Average activity across all sites",
+       x = "Date", y = "Mean activity (minutes)",
+       colour = "Year", fill = "Year") +
+  theme_minimal()
+
+m <- gam(activity_min ~ year + s(doy, by = year, k = 15) + s(Site, bs = "re"),
+         family = nb(), method = "REML", data = compare_m)
+
+newd <- expand_grid(doy = 0:122, year = levels(compare_m$year)) %>%
+  mutate(year = factor(year, levels = levels(compare_m$year)),
+         Site = compare_m$Site[1])
+
+pr <- predict(m, newd, type = "link", se.fit = TRUE, exclude = "s(Site)")
+
+newd <- newd %>%
+  mutate(period_day = as.Date("2000-08-01") + doy,
+         fit = exp(pr$fit),
+         lwr = exp(pr$fit - 1.96 * pr$se.fit),
+         upr = exp(pr$fit + 1.96 * pr$se.fit))
+
+ggplot(newd, aes(period_day, fit, colour = year, fill = year)) +
+  geom_ribbon(aes(ymin = lwr, ymax = upr), alpha = 0.15, colour = NA) +
+  geom_line(linewidth = 1) +
+  scale_x_date(date_labels = "%d.%m", date_breaks = "1 month") +
+  labs(x = "Date", y = "Activity minutes per site and night",
+       colour = "Year", fill = "Year") +
+  theme_minimal()
+
+m_common <- gam(activity_min ~ year + s(doy, k = 15) + s(Site, bs = "re"),
+                family = nb(), method = "REML", data = compare_m)
+m_year   <- gam(activity_min ~ year + s(doy, by = year, k = 15) + s(Site, bs = "re"),
+                family = nb(), method = "REML", data = compare_m)
+AIC(m_common, m_year)
+anova(m_common, m_year, test = "Chisq")
+
+
+# get gam to work with compare_mean
+
+# 1. Prepare compare_mean for GAM (add numeric doy and factor year)
+compare_mean_gam <- compare_mean %>%
+  mutate(
+    year = factor(year),
+    doy  = as.numeric(period_day - as.Date("2000-08-01"))
+  )
+
+# 2. Fit GAM without s(Site, bs = "re") since data is already averaged per day
+m_mean <- gam(
+  activity_min ~ year + s(doy, by = year, k = 15),
+  family = tw(link = "log"),
+  method = "REML",
+  data = compare_mean_gam
+)
+
+# 3. Build prediction grid across Aug 1 to Dec 1 (0 to 122 days)
+newd_mean <- expand_grid(
+  doy  = 0:122,
+  year = levels(compare_mean_gam$year)
+) %>%
+  mutate(
+    year       = factor(year, levels = levels(compare_mean_gam$year)),
+    period_day = as.Date("2000-08-01") + doy
+  )
+
+# 4. Predict on the link scale and back-transform with exp()
+pr_mean <- predict(m_mean, newdata = newd_mean, type = "link", se.fit = TRUE)
+
+newd_mean <- newd_mean %>%
+  mutate(
+    fit = exp(pr_mean$fit),
+    lwr = exp(pr_mean$fit - 1.96 * pr_mean$se.fit),
+    upr = exp(pr_mean$fit + 1.96 * pr_mean$se.fit)
+  )
+
+# 5. Plot fitted GAM curves + confidence ribbons
+ggplot(newd_mean, aes(x = period_day, y = fit, colour = year, fill = year)) +
+  geom_point(
+    data = compare_mean_gam,
+    aes(x = period_day, y = activity_min),
+    alpha = 0.25,
+    size = 1.2
+  ) +
+  geom_ribbon(aes(ymin = lwr, ymax = upr), alpha = 0.15, colour = NA) +
+  geom_line(linewidth = 1) +
+  scale_x_date(date_labels = "%d.%m", date_breaks = "1 month") +
+  coord_cartesian(ylim = c(0, NA)) +
+  labs(
+    title = "GAM smooth of mean activity across sites",
+    x = "Date",
+    y = "Mean activity (minutes)",
+    colour = "Year",
+    fill = "Year"
+  ) +
+  theme_minimal()
+
+library(dplyr)
+library(tidyr)
+library(mgcv)
+library(ggplot2)
+
+# 1. Inspect data first to make sure activity_min and period_day have non-NA values
+summary(compare_mean)
+
+compare_mean_gam <- compare_mean %>%
+  filter(!is.na(period_day), !is.na(activity_min)) %>%
+  mutate(
+    year = factor(year),
+    doy  = as.numeric(period_day - as.Date("2000-08-01"))
+  )
+
+# 2. Fit Gaussian GAM on the direct mean scale (no exp() collapse to 0)
+m_mean <- gam(
+  activity_min ~ year + s(doy, by = year, k = 12),
+  family = gaussian(),
+  method = "REML",
+  data = compare_mean_gam
+)
+
+# 3. Predict directly on the response scale
+newd_mean <- expand_grid(
+  doy  = 0:122,
+  year = levels(compare_mean_gam$year)
+) %>%
+  mutate(
+    year       = factor(year, levels = levels(compare_mean_gam$year)),
+    period_day = as.Date("2000-08-01") + doy
+  )
+
+pr_mean <- predict(m_mean, newdata = newd_mean, type = "response", se.fit = TRUE)
+
+newd_mean <- newd_mean %>%
+  mutate(
+    fit = pmax(pr_mean$fit, 0),
+    lwr = pmax(pr_mean$fit - 1.96 * pr_mean$se.fit, 0),
+    upr = pmax(pr_mean$fit + 1.96 * pr_mean$se.fit, 0)
+  )
+
+# 4. Plot points and GAM smooths
+ggplot(newd_mean, aes(x = period_day, y = fit, colour = year, fill = year)) +
+  geom_point(
+    data = compare_mean_gam,
+    aes(x = period_day, y = activity_min),
+    alpha = 0.5,
+    size = 2
+  ) +
+  geom_ribbon(aes(ymin = lwr, ymax = upr), alpha = 0.15, colour = NA) +
+  geom_line(linewidth = 1.1) +
+  scale_x_date(date_labels = "%d.%m", date_breaks = "1 month") +
+  coord_cartesian(ylim = c(0, NA)) +
+  labs(
+    title = "GAM smooth of mean activity across sites",
+    x = "Date",
+    y = "Mean activity (minutes)",
+    colour = "Year",
+    fill = "Year"
+  ) +
+  theme_minimal()
+
+# gam, but median, 
+# 7 levels
+
+compare_m <- compare_m %>%
+  mutate(Site = recode(Site, "CM-09" = "CM-56"))
+
+newd_all <- expand_grid(doy = 0:122, year = levels(compare_m$year), Site = levels(compare_m$Site)) %>%
+  mutate(year = factor(year, levels = levels(compare_m$year)),
+         Site = factor(Site, levels = levels(compare_m$Site)))
+
+newd_all$fit <- predict(m_year, newd_all, type = "response")
+
+gam_mean <- newd_all %>%
+  group_by(year, doy) %>%
+  summarise(fit = mean(fit), .groups = "drop") %>%
+  mutate(period_day = as.Date("2000-08-01") + doy)
+
+library(mgcv); library(dplyr); library(tidyr); library(ggplot2)
+
+compare <- compare %>%
+  mutate(Site = recode(Site, "CM-09" = "CM-56"))
+
+# 1. data: day number within the window (0 = 1 Aug, 122 = 1 Dec)
+d <- compare %>%
+  mutate(doy  = as.numeric(period_day - as.Date("2000-08-01")),
+         year = factor(year),
+         Site = factor(Site),
+         activity_min = round(activity_min))
+
+# 2. model: own seasonal curve per year, random effect for site
+m <- gam(activity_min ~ year + s(doy, by = year, k = 15) + s(Site, bs = "re"),
+         family = nb(), method = "REML", data = d)
+summary(m)
+gam.check(m)
+
+# 3. predictions for an average site
+newd <- expand_grid(doy = 0:122, year = levels(d$year)) %>%
+  mutate(year = factor(year, levels = levels(d$year)),
+         Site = d$Site[1])                                   # placeholder, ignored by exclude
+
+pr <- predict(m, newd, type = "link", se.fit = TRUE, exclude = "s(Site)")
+
+newd <- newd %>%
+  mutate(period_day = as.Date("2000-08-01") + doy,
+         fit = exp(pr$fit),
+         lwr = exp(pr$fit - 1.96 * pr$se.fit),
+         upr = exp(pr$fit + 1.96 * pr$se.fit))
+
+# 4. raw daily means for the points
+daily_mean <- d %>%
+  group_by(year, period_day) %>%
+  summarise(activity_min = mean(activity_min), .groups = "drop")
+
+# 5. plot
+ggplot() +
+  geom_point(data = daily_mean, aes(period_day, activity_min, colour = year),
+             alpha = 0.25, size = 1.3) +
+  geom_ribbon(data = newd, aes(period_day, ymin = lwr, ymax = upr, fill = year),
+              alpha = 0.15) +
+  geom_line(data = newd, aes(period_day, fit, colour = year), linewidth = 1) +
+  scale_x_date(date_labels = "%d.%m", date_breaks = "1 month") +
+  coord_cartesian(ylim = c(0, NA)) +
+  labs(title = "Nathusius' pipistrelle activity, 1 Aug to 1 Dec",
+       x = "Date", y = "Activity minutes per site and night",
+       colour = "Year", fill = "Year") +
+  theme_minimal()
+
+# only predict where the year has data
+
+rng <- d %>% group_by(year) %>%
+  summarise(lo = min(doy), hi = max(doy), .groups = "drop")
+
+newd <- expand_grid(doy = 0:122, year = levels(d$year)) %>%
+  mutate(year = factor(year, levels = levels(d$year)), Site = d$Site[1]) %>%
+  left_join(rng, by = "year") %>%
+  filter(doy >= lo, doy <= hi) %>%
+  select(-lo, -hi)
+
+pr    <- predict(m, newd, type = "link", se.fit = TRUE, exclude = "s(Site)")
+fit_l <- as.numeric(pr$fit); se <- as.numeric(pr$se.fit)
+
+newd <- newd %>%
+  mutate(period_day = as.Date("2000-08-01") + doy,
+         fit = exp(fit_l), lwr = exp(fit_l - 1.96 * se), upr = exp(fit_l + 1.96 * se))
+
+## two species plots side by side------
+
+# 1. nightly activity per species (zeros only on active nights)
+# 1. Standardize cmw to match the KPRO schema expected by nightly_activity()
+# Replace manual_code with the species code(s) in `manual` (e.g., "Pnat" or c("Pnat", "Pnat_maybe"))
+
+effort <- active_nights %>% distinct(Site, DATE.12)
+
+
+
+prep_manual_df <- function(df, manual_codes, target_autoid) {
+  df %>%
+    filter(manual %in% manual_codes) %>%
+    mutate(
+      autoid      = target_autoid,
+      MATCH.RATIO = Inf
+    )
+}
+
+cmw_pnat <- prep_manual_df(cmw, manual_codes = "PNAT", target_autoid = "PIPNAT")
+cmw_ppyg <- prep_manual_df(cmw, manual_codes = "PPYG", target_autoid = "PIPPYG")
+
+# 2. Run nightly_activity() as usual, including the prepped cmw data
+pnat <- nightly_activity(
+  datasets     = list(cm24, cm25, cm26, cmw_pnat),
+  autoid_code  = "PIPNAT",
+  match_ratio  = 0.5,
+  active_nights = effort
+)
+
+ppyg <- nightly_activity(
+  datasets     = list(cm24, cm25, cm26, cmw_ppyg),
+  autoid_code  = "PIPPYG",
+  match_ratio  = 0.5,
+  active_nights = effort
+)
+
+pnat <- pnat %>%
+  mutate(Site = recode(Site, "CM-09" = "CM-56"))
+ppyg <- ppyg %>%
+  mutate(Site = recode(Site, "CM-09" = "CM-56"))
+
+# 2. same preparation for both: 1 Aug to 1 Dec, 2024 and 2025
+prep <- function(nightly) {
+  nightly %>%
+   # filter(Site %in% sites) %>% # remove this line to use all sites
+    mutate(year = year(DATE.12)) %>%
+    filter(year %in% c(2024, 2025),
+           DATE.12 >= make_date(year, 8, 1),
+           DATE.12 <= make_date(year, 12, 1)) %>%
+    mutate(period_day = make_date(2000, month(DATE.12), day(DATE.12))) %>%
+    select(Site, year, period_day, activity_min)
+}
+
+# 3. GAM per species: own curve per year, random effect for site
+fit_curve <- function(compare) {
+  d <- compare %>%
+    mutate(doy  = as.numeric(period_day - as.Date("2000-08-01")),
+           year = factor(year),
+           Site = droplevels(factor(Site)),
+           activity_min = round(activity_min))
+  
+  m <- gam(activity_min ~ year + s(doy, by = year, k = 15) + s(Site, bs = "re"),
+           family = nb(), method = "REML", data = d)
+  
+  rng <- d %>% group_by(year) %>%
+    summarise(lo = min(doy), hi = max(doy), .groups = "drop")   # only predict where the year has data
+  
+  newd <- expand_grid(doy = 0:122, year = levels(d$year)) %>%
+    mutate(year = factor(year, levels = levels(d$year)), Site = d$Site[1]) %>%
+    left_join(rng, by = "year") %>%
+    filter(doy >= lo, doy <= hi) %>%
+    select(-lo, -hi)
+  
+  newd %>%
+    mutate(period_day = as.Date("2000-08-01") + doy,
+           fit = as.numeric(predict(m, newd, type = "response", exclude = "s(Site)"))) %>%
+    select(year, period_day, fit)
+}
+
+curves <- bind_rows(
+  fit_curve(prep(pnat)) %>% mutate(species = "Nathusius' pipistrelle"),
+  fit_curve(prep(ppyg)) %>% mutate(species = "Soprano pipistrelle")
+) %>%
+  mutate(species = factor(species, levels = c("Nathusius' pipistrelle", "Soprano pipistrelle")))
+
+# 4. plot: lines only, 2025 solid, 2024 dotted
+cols <- c("Nathusius' pipistrelle" = "#01665E", "Soprano pipistrelle" = "#80CDC1")
+
+ggplot(curves, aes(period_day, fit, colour = species, linetype = year)) +
+  geom_line(linewidth = 1.2) +
+  facet_wrap(~ species, nrow = 1) +
+  scale_colour_manual(values = cols, guide = "none") +
+  scale_linetype_manual(values = c("2024" = "dotted", "2025" = "solid")) +
+  scale_x_date(date_labels = "%d.%m", date_breaks = "1 month") +
+  expand_limits(y = 0) +
+  labs(x = "Date", y = "Activity minutes per site and night", linetype = "Year") +
+  theme_minimal()
+
+# 2nd version
+
+x_start <- as.Date("2000-08-01")
+x_end   <- as.Date("2000-12-01")        # change to "2000-11-01" if you want it to end there
+
+ggplot(curves, aes(period_day, fit, colour = species, linetype = year)) +
+  geom_line(linewidth = 1.2) +
+  facet_wrap(~ species, nrow = 1) +
+  scale_colour_manual(values = cols, guide = "none") +
+  scale_linetype_manual(values = c("2024" = "dotted", "2025" = "solid")) +
+  scale_x_date(limits = c(x_start, x_end),
+               breaks = seq(x_start, x_end, by = "month"),
+               labels = function(x) month.abb[lubridate::month(x)],
+               expand = expansion(mult = 0.01)) +
+  expand_limits(y = 0) +
+  labs(x = NULL, y = "Activity minutes per site and night", linetype = "Year") +
+  theme_minimal()
+
+#3rd
+
+ggplot(curves, aes(period_day, fit, colour = species, linetype = year)) +
+  geom_line(linewidth = 1.2) +
+  facet_wrap(~ species, nrow = 1) +
+  scale_colour_manual(values = cols, guide = "none") +
+  scale_linetype_manual(values = c("2024" = "dotted", "2025" = "solid")) +
+  scale_x_date(limits = c(x_start, x_end),
+               breaks = seq(x_start, x_end, by = "month"),
+               labels = function(x) month.abb[lubridate::month(x)],
+               expand = expansion(mult = 0.01)) +
+  expand_limits(y = 0) +
+  labs(x = NULL, y = "Activity minutes per site and night", linetype = "Year") +
+  theme_minimal() +
+  theme(
+    panel.grid      = element_blank(),                            # no background lines
+    axis.line       = element_line(colour = "black", linewidth = 0.5),
+    axis.ticks      = element_line(colour = "black", linewidth = 0.5),
+    axis.ticks.length = unit(3, "pt"),
+    panel.spacing.x = unit(2.5, "lines")                          # more air between the plots
+  )
+
+#4th
+
+ggplot(curves, aes(period_day, fit, colour = species, linetype = year)) +
+  geom_line(linewidth = 1.2) +
+  facet_wrap(~ species, nrow = 1, scales = "free_y") +
+  scale_colour_manual(values = cols, guide = "none") +
+  scale_linetype_manual(values = c("2024" = "dotted", "2025" = "solid")) +
+  scale_x_date(limits = c(x_start, x_end),
+               breaks = seq(x_start, x_end, by = "month"),
+               labels = function(x) month.abb[lubridate::month(x)],
+               expand = expansion(mult = 0.01)) +
+  scale_y_continuous(limits = c(0, NA), expand = expansion(mult = c(0, 0.05))) +
+  labs(x = NULL, y = "Activity minutes per detector night", linetype = "Year") +
+  theme_minimal() +
+  theme(
+    panel.grid        = element_blank(),
+    axis.line         = element_line(colour = "black", linewidth = 0.5),
+    axis.ticks        = element_line(colour = "black", linewidth = 0.5),
+    axis.ticks.length = unit(3, "pt"),
+    strip.text = element_text(size = 14)
+  )
+
+#5th
+
+ggplot(curves, aes(period_day, fit, colour = species, linetype = year)) +
+  geom_line(linewidth = 1.2) +
+  facet_wrap(~ species, nrow = 1, scales = "free_y") +
+  scale_colour_manual(values = cols, guide = "none") +
+  scale_linetype_manual(values = c("2024" = "dotted", "2025" = "solid")) +
+  scale_x_date(limits = c(x_start, x_end),
+               breaks = seq(x_start, x_end, by = "month"),
+               labels = function(x) month.abb[lubridate::month(x)],
+               expand = expansion(mult = 0.01)) +
+  scale_y_continuous(limits = c(0, NA), expand = expansion(mult = c(0, 0.05))) +
+  labs(x = NULL, y = "Activity minutes per detector night", linetype = "Year") +
+  theme_minimal() +
+  theme(
+    panel.grid        = element_blank(),
+    axis.line         = element_line(colour = "black", linewidth = 0.5),
+    axis.ticks        = element_line(colour = "black", linewidth = 0.5),
+    axis.ticks.length = unit(3, "pt"),
+    strip.background  = element_rect(fill = "white", colour = "black", linewidth = 0.5),
+    strip.text        = element_text(size = 12)
+  )
+
+# remove CM-09
+
+drop_site <- "CM-09"
+
+compare_x <- compare %>% filter(!Site %in% drop_site)
+
+compare_mean_x <- compare_x %>%
+  group_by(year, period_day) %>%
+  summarise(activity_min = mean(activity_min, na.rm = TRUE), .groups = "drop")
+
+ggplot(compare_mean_x,
+       aes(period_day, activity_min,
+           colour = factor(year), fill = factor(year), group = year)) +
+  geom_point(alpha = 0.25, size = 1.2) +
+  geom_smooth(method = "loess", span = 0.3, linewidth = 1, alpha = 0.15) +
+  scale_x_date(date_labels = "%d.%m", date_breaks = "1 month") +
+  coord_cartesian(ylim = c(0, NA)) +
+  labs(title = paste("Average activity without", paste(drop_site, collapse = ", ")),
+       x = "Date", y = "Mean activity (minutes)", colour = "Year", fill = "Year") +
+  theme_minimal()
+
+
+### PPYG------------
+
+
+
+
+
+
+
 
 # winter--------------------
 # checking how many bats were out during daytime- 1 out outside of +-1 h window.
@@ -1486,6 +2016,13 @@ cutoff_cost <- function(res, cutoffs) {
   total_min <- res$baseline[["total_minutes"]]
   true_min  <- res$baseline[["true_minutes"]]
   
+  # model-estimated probability of a correct minute at each cut-off
+  prob <- if (is.null(res$model)) {
+    rep(NA_real_, length(cutoffs))
+  } else {
+    as.numeric(predict(res$model, data.frame(MATCH.RATIO = cutoffs), type = "response"))
+  }
+  
   bind_rows(lapply(cutoffs, function(c) {
     keep <- d$MATCH.RATIO >= c
     ok   <- keep & d$correct == 1
@@ -1497,8 +2034,8 @@ cutoff_cost <- function(res, cutoffs) {
            precision        = round(cor / ret, 3),
            recall           = round(cor / true_min, 3),
            bias_pct         = round(100 * (ret / true_min - 1), 1))
-          
-  }))
+  })) %>%
+    mutate(probability = round(prob, 3), .after = cutoff)
 }
 
 cutoff_cost(ppyg, c(0.5, 0.6, 0.7))
@@ -1509,6 +2046,8 @@ cutoff_cost(pnat_s, c(0.45, 0.47, 0.5, 0.55, 0.6))
 
 cutoff_cost(mysp, c(0.5, 0.6, 0.7))
 cutoff_cost(mysp_s, c(0.3, 0.4, 0.45, 0.5))
+
+cutoff_cost(enil, c(0.5, 0.6, 0.7))
 
 
 # new cutoff cost with more info in output
@@ -1818,4 +2357,2077 @@ f %>% filter(mixed) %>% group_by(ratio_bin) %>%
   summarise(files = n(), pct_with_ppyg = round(100 * mean(has_ppyg), 1))
 
 
+# daytime activity--------------------------
+ 
+big_all <- read.csv("data/CM_manualIDs_allavailable_subsets.csv")
+big_all[1] <- NULL
 
+str(big_all) # 89556 obs
+
+# dataset already deconstructed, have to put together again, while keeping the MATCH.RATIO of the row that has it. 
+
+big  <- big_all %>%
+  rename(Site = site) %>% 
+  mutate(across(c(autoid, Site, newauto, manualid), as.factor))
+
+big <- big %>% 
+  mutate(
+    datetime = as.POSIXct(
+      paste(DATE, TIME),
+      format = "%d/%m/%Y %H:%M:%S",
+      tz = "Europe/Oslo"
+    )
+  )
+
+big <- big %>% 
+  filter(!autoid %in% c("NOISE", "Noise")) %>% 
+  mutate(autolid = droplevels(autoid))
+
+
+big <- big %>% 
+  filter(!manualid %in% c("NOISE", "Noise")) %>% 
+  mutate(manualid = droplevels(manualid))
+
+summary(big$manualid)
+summary(big$autoid)
+
+
+tz_rec <- "Europe/Oslo"          # the zone the recorder clocks showed (see the check below)
+
+# 1. sites with coordinates (check the column names in ov24)
+coords <- ov24 %>%
+  transmute(Site = as.character(Site), latitude, longitude) %>%
+  distinct()
+
+# 2. sunrise and sunset for each site and date that occurs in the data
+big <- big %>%
+  mutate(Site = as.character(Site),
+         date = as.Date(datetime, tz = tz_rec))
+
+sun_input <- big %>% distinct(Site, date) %>% left_join(coords, by = "Site")
+
+sun <- getSunlightTimes(
+  data = sun_input %>% transmute(date, lat = latitude, lon = longitude),
+  keep = c("sunrise", "sunset"), tz = tz_rec)
+
+sun_times <- bind_cols(sun_input %>% select(Site, date),
+                       sun %>% select(sunrise, sunset))
+
+# 3. flag the daytime files
+big_sun <- big %>%
+  left_join(sun_times, by = c("Site", "date")) %>%
+  mutate(daytime = datetime >= sunrise & datetime <= sunset)
+
+table(big_sun$daytime, useNA = "ifany")
+
+daytime_files <- big_sun %>%
+  filter(daytime) %>%
+  select(filename, Site, datetime, sunrise, sunset, autoid, manualid, MATCH.RATIO) %>% mutate(min_to_sunset = round(as.numeric(difftime(sunset, datetime, units = "mins")), 1))
+
+# pull all files and check!
+
+# copy files to folder
+
+output <-"C:/Users/mapa/OneDrive - Norwegian University of Life Sciences/Desktop/Sound examples/Daytime24"
+
+dir.name <- str_c(output)
+
+# 1. Collapse your 20 filenames into an exact regex match
+target_pattern <- paste0("^(", paste(daytime_files$filename, collapse = "|"), ")$")
+
+# 2. Unique directories for the sites in your 20 rows
+data_dirs <- unique(file.path(
+  "P:/SW_CoastalMonitoring/Data_collection_2024",
+  daytime_files$Site,
+  "WAV"
+))
+
+# 3. Only return files matching those names
+matched_files <- list.files(
+  path       = data_dirs,
+  pattern    = target_pattern,
+  recursive  = TRUE,
+  full.names = TRUE
+)
+
+# Sweden conference-------------------------------------
+
+## Migration windows------------------------------------
+
+# all_dates has all dates, I can cut winter out of it, but it should have all dates for all locations for all years now. 
+
+# make a pnat dataset, with year as column, for activity minutes and activity min/h
+
+zeros_to_add <- all_dates %>%
+  filter(Type %in% c("Observed", "NoData")) %>%
+  transmute(Site = as.character(Site), DATE.12 = as.Date(DATE.12)) %>%
+  distinct() %>%
+  anti_join(pnat, by = c("Site", "DATE.12")) %>%
+  mutate(activity_min = 0, year = format(DATE.12, "%Y"))
+
+pnat_full <- bind_rows(pnat, zeros_to_add) %>% arrange(Site, DATE.12)
+
+# hourly dataset for pnat
+
+tz_rec <- "Europe/Oslo"
+
+# +-1h hours
+coords <- bind_rows(ov24, ov25) %>%
+  transmute(Site = as.character(Site), latitude, longitude) %>%
+  group_by(Site) %>%
+  summarise(latitude  = mean(latitude,  na.rm = TRUE),
+            longitude = mean(longitude, na.rm = TRUE),
+            .groups = "drop")
+
+stopifnot(!anyDuplicated(coords$Site))
+anyNA(coords)                        
+
+nights <- active_nights %>%
+  distinct(Site, DATE.12) %>%
+  left_join(coords, by = "Site")
+
+sunset_t  <- getSunlightTimes(data = transmute(nights, date = DATE.12,     lat = latitude, lon = longitude),
+                              keep = "sunset",  tz = tz_rec)$sunset
+sunrise_t <- getSunlightTimes(data = transmute(nights, date = DATE.12 + 1, lat = latitude, lon = longitude),
+                              keep = "sunrise", tz = tz_rec)$sunrise
+
+windows <- nights %>%
+  mutate(night_start = sunset_t - 3600, night_end = sunrise_t + 3600) %>%
+  filter(!is.na(night_start), !is.na(night_end)) %>%
+  select(Site, DATE.12, night_start, night_end)
+
+# separate the minutes
+hour_grid <- windows %>%
+  rowwise() %>%
+  mutate(hour_start = list(seq(floor_date(night_start, "hour"),
+                               floor_date(night_end,   "hour"), by = "hour"))) %>%
+  ungroup() %>%
+  unnest(hour_start) %>%
+  mutate(minutes_in_window = as.numeric(difftime(pmin(hour_start + 3600, night_end),
+                                                 pmax(hour_start, night_start), units = "mins")),
+         hour       = hour(hour_start),
+         night_hour = (hour + 12) %% 24)
+
+# activity minutes  per hour
+mins <- bind_rows(lapply(list(cm24, cm25, cm26), function(d) {
+  d %>%
+    filter(autoid %in% "PIPNAT", MATCH.RATIO >= 0.5) %>%
+    transmute(Site = as.character(Site), DATE.12 = as.Date(DATE.12),
+              minute = with_tz(floor_date(datetime, "minute"), tz_rec))
+})) %>%
+  distinct(Site, DATE.12, minute) %>%
+  inner_join(windows, by = c("Site", "DATE.12")) %>%
+  filter(minute >= floor_date(night_start, "minute"), minute <= night_end) %>%   # inside the window only
+  mutate(hour_start = floor_date(minute, "hour")) %>%
+  count(Site, DATE.12, hour_start, name = "activity_min")
+
+# zeros for the hours inside the window that have no detections
+pnat_hourly <- hour_grid %>%
+  left_join(mins, by = c("Site", "DATE.12", "hour_start")) %>%
+  mutate(activity_min  = replace_na(activity_min, 0),
+         activity_prop = pmin(activity_min / minutes_in_window, 1),
+         year          = format(DATE.12, "%Y"))
+
+# add zeros for all sites from noData dates.
+
+make_hour_grid <- function(night_df, coords, tz_rec = "Europe/Oslo") {
+  nights <- night_df %>% distinct(Site, DATE.12) %>% left_join(coords, by = "Site")
+  
+  sunset_t <- nights %>%
+    transmute(date = DATE.12, lat = latitude, lon = longitude) %>%
+    getSunlightTimes(data = ., keep = "sunset", tz = tz_rec) %>% pull(sunset)
+  sunrise_t <- nights %>%
+    transmute(date = DATE.12 + 1, lat = latitude, lon = longitude) %>%
+    getSunlightTimes(data = ., keep = "sunrise", tz = tz_rec) %>% pull(sunrise)
+  
+  nights %>%
+    mutate(night_start = sunset_t - 3600, night_end = sunrise_t + 3600) %>%
+    filter(!is.na(night_start), !is.na(night_end)) %>%
+    select(Site, DATE.12, night_start, night_end) %>%
+    rowwise() %>%
+    mutate(hour_start = list(seq(floor_date(night_start, "hour"),
+                                 floor_date(night_end,   "hour"), by = "hour"))) %>%
+    ungroup() %>%
+    unnest(hour_start) %>%
+    mutate(minutes_in_window = as.numeric(difftime(pmin(hour_start + 3600, night_end),
+                                                   pmax(hour_start, night_start), units = "mins")),
+           hour       = hour(hour_start),
+           night_hour = (hour + 12) %% 24)
+}
+
+# nights the detector was working (Observed / NoData) that pnat_hourly does not have
+missing_nights <- all_dates %>%
+  filter(Type %in% c("Observed", "NoData")) %>%
+  transmute(Site = as.character(Site), DATE.12 = as.Date(DATE.12), Type) %>%
+  distinct() %>%
+  anti_join(pnat_hourly, by = c("Site", "DATE.12"))
+
+zero_hours <- make_hour_grid(missing_nights, coords) %>%
+  mutate(activity_min  = 0,
+         activity_prop = 0,
+         year          = format(DATE.12, "%Y"))
+
+pnat_hourly_full <- bind_rows(pnat_hourly, zero_hours) %>%
+  arrange(Site, DATE.12, hour_start)
+
+# make sure winter dates are not in dataset
+
+cut_start <- as.Date("2025-10-22")
+cut_end   <- as.Date("2026-03-15")
+
+pnat_hourly_full <- pnat_hourly_full %>%
+  filter(DATE.12 < cut_start | DATE.12 > cut_end)
+
+pnat_full <- pnat_full %>%
+  filter(DATE.12 < cut_start | DATE.12 > cut_end)
+
+# only coast datasets too
+
+coast_sites <- bind_rows(ov24, ov25, ov26) %>%
+  filter(type == "coast") %>%
+  distinct(Site) %>%
+  pull(Site)
+
+### make plots with migration windows----------
+
+pnat_full <- pnat_full %>%
+  mutate(plot_date = as.Date(format(DATE.12, "%Y-%m-%d")))
+
+pnat_hourly_full <- pnat_hourly_full %>%
+  mutate(plot_date = as.Date(format(DATE.12, "%Y-%m-%d")))
+
+pnat_full_c <- pnat_full %>%
+  filter(Site %in% coast_sites)
+
+pnat_hourly_full_c <- pnat_hourly_full %>%
+  filter(Site %in% coast_sites)
+
+# with whole dataset
+
+df_gam <- pnat_full %>%
+  mutate(
+    year = factor(year),
+    Site = factor(Site),
+    doy = yday(as.Date(plot_date))
+  ) %>%
+  filter(!is.na(doy), !is.na(activity_min))
+
+# Fit with Site as a random effect: s(Site, bs = "re")
+gam_re <- gam(
+  activity_min ~ year + s(doy, k = 7) + s(Site, bs = "re"),
+  data = df_gam,
+  family = tw(),
+  method = "REML" # REML is recommended when estimating random effects
+)
+
+ilink <- family(gam_re)$linkinv
+
+# Note: mgcv still requires a valid Site value in newdata even when excluded
+pred_grid <- expand.grid(
+  doy = seq(min(df_gam$doy), max(df_gam$doy), by = 1),
+  year = levels(df_gam$year)[1],
+  Site = levels(df_gam$Site)[1]
+)
+
+# exclude = "s(Site)" sets the site random effect to 0 (the population mean on the link scale)
+pred_link <- predict(
+  gam_re,
+  newdata = pred_grid,
+  type = "link",
+  se.fit = TRUE,
+  exclude = "s(Site)"
+)
+
+pred_grid <- pred_grid %>%
+  mutate(
+    fit = ilink(pred_link$fit),
+    lower = ilink(pred_link$fit - 1.96 * pred_link$se.fit),
+    upper = ilink(pred_link$fit + 1.96 * pred_link$se.fit),
+    plot_date = as.Date(doy - 1, origin = "2000-01-01")
+  )
+
+ggplot(pred_grid, aes(x = plot_date, y = fit)) +
+  geom_ribbon(aes(ymin = lower, ymax = upper), alpha = 0.25, fill = "steelblue") +
+  geom_line(color = "steelblue", linewidth = 1) +
+  scale_x_date(date_labels = "%b", date_breaks = "1 month") +
+  labs(
+    title = "Seasonal Activity Across All Sites (95% CI)",
+    x = "Month",
+    y = "Predicted activity_min (typical site)"
+  ) +
+  theme_minimal()
+
+# separate years with whole df
+
+gam_year_re <- gam(
+  activity_min ~ year + s(doy, by = year, k = 7) + s(Site, bs = "re"),
+  data = df_gam,
+  family = tw(),
+  method = "REML"
+)
+
+ilink <- family(gam_year_re)$linkinv
+
+pred_by_year <- df_gam %>%
+  group_by(year) %>%
+  summarise(min_doy = min(doy), max_doy = max(doy), .groups = "drop") %>%
+  rowwise() %>%
+  do({
+    data.frame(
+      year = .$year,
+      doy = seq(.$min_doy, .$max_doy, by = 1),
+      Site = levels(df_gam$Site)[1] 
+    )
+  }) %>%
+  ungroup() %>%
+  mutate(
+    year = factor(year, levels = levels(df_gam$year)),
+    Site = factor(Site, levels = levels(df_gam$Site))
+  )
+
+pred_link_yr <- predict(
+  gam_year_re,
+  newdata = pred_by_year,
+  type = "link",
+  se.fit = TRUE,
+  exclude = "s(Site)"
+)
+
+pred_by_year <- pred_by_year %>%
+  mutate(
+    fit = ilink(pred_link_yr$fit),
+    lower = ilink(pred_link_yr$fit - 1.96 * pred_link_yr$se.fit),
+    upper = ilink(pred_link_yr$fit + 1.96 * pred_link_yr$se.fit),
+    plot_date = as.Date(doy - 1, origin = "2000-01-01")
+  )
+
+ggplot(pred_by_year, aes(x = plot_date, y = fit, color = year, fill = year)) +
+  geom_ribbon(aes(ymin = lower, ymax = upper), alpha = 0.2, color = NA) +
+  geom_line(linewidth = 1) +
+  scale_x_date(date_labels = "%b", date_breaks = "1 month") +
+  scale_color_manual(values = c(
+    "2024" = "#0072B2",
+    "2025" = "#E69F00",
+    "2026" = "#009E73"
+  )) +
+  scale_fill_manual(values = c(
+    "2024" = "#0072B2",
+    "2025" = "#E69F00",
+    "2026" = "#009E73"
+  )) +
+  labs(
+    title = "Seasonal Activity of Nathusius' pipistrelle in three recording periods",
+    x = "Month",
+    y = "Predicted activity minutes",
+    color = "Year",
+    fill = "Year"
+  ) +
+  theme_minimal()
+
+# separate years with coastal df
+
+df_gam <- pnat_full_c %>%
+  mutate(
+    year = factor(year),
+    Site = factor(Site),
+    doy = yday(as.Date(plot_date))
+  ) %>%
+  filter(!is.na(doy), !is.na(activity_min))
+
+gam_year_re <- gam(
+  activity_min ~ year + s(doy, by = year, k = 7) + s(Site, bs = "re"),
+  data = df_gam,
+  family = tw(),
+  method = "REML"
+)
+
+ilink <- family(gam_year_re)$linkinv
+
+pred_by_year <- df_gam %>%
+  group_by(year) %>%
+  summarise(min_doy = min(doy), max_doy = max(doy), .groups = "drop") %>%
+  rowwise() %>%
+  do({
+    data.frame(
+      year = .$year,
+      doy = seq(.$min_doy, .$max_doy, by = 1),
+      Site = levels(df_gam$Site)[1] # dummy placeholder; excluded in predict()
+    )
+  }) %>%
+  ungroup() %>%
+  mutate(
+    year = factor(year, levels = levels(df_gam$year)),
+    Site = factor(Site, levels = levels(df_gam$Site))
+  )
+
+pred_link_yr <- predict(
+  gam_year_re,
+  newdata = pred_by_year,
+  type = "link",
+  se.fit = TRUE,
+  exclude = "s(Site)"
+)
+
+pred_by_year <- pred_by_year %>%
+  mutate(
+    fit = ilink(pred_link_yr$fit),
+    lower = ilink(pred_link_yr$fit - 1.96 * pred_link_yr$se.fit),
+    upper = ilink(pred_link_yr$fit + 1.96 * pred_link_yr$se.fit),
+    plot_date = as.Date(doy - 1, origin = "2000-01-01")
+  )
+
+ggplot(pred_by_year, aes(x = plot_date, y = fit, color = year, fill = year)) +
+  geom_ribbon(aes(ymin = lower, ymax = upper), alpha = 0.2, color = NA) +
+  geom_line(linewidth = 1) +
+  scale_x_date(date_labels = "%b", date_breaks = "1 month") +
+  labs(
+    title = "Seasonal Activity by Year Across All Sites (95% CI)",
+    x = "Month",
+    y = "Predicted activity_min (typical site)"
+  ) +
+  theme_minimal()
+
+
+## 90% activity dates on different years-------------------
+# how to get 90% activity of that data?
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+## Weather factors------------------------------------------
+# maybe also light? 
+# read weather data in
+# make numbers with 0.05 accuracy or something weather pages say to do.
+
+
+weather24 <- read.csv("data/2024/WeatherData2024night.csv")
+weather25 <- read.csv("data/2025/WeatherData2025night.csv")
+weather26 <- read.csv("data/2026/WeatherData2026night.csv")
+
+# datetime 00
+weather24 <- weather24 %>%
+  mutate(datetime = parse_date_time(
+    datetime,
+    orders = c("ymd HMS", "ymd"),
+    tz = "UTC"
+  ))
+
+weather25 <- weather25 %>%
+  mutate(datetime = parse_date_time(
+    datetime,
+    orders = c("ymd HMS", "ymd"),
+    tz = "UTC"
+  ))
+
+weather26 <- weather26 %>%
+  mutate(datetime = parse_date_time(
+    datetime,
+    orders = c("ymd HMS", "ymd"),
+    tz = "UTC"
+  ))
+
+# values more manageable
+# round temperature to 2 decimal points 
+
+weather24 <- weather24 %>%
+  mutate(
+    air_temperature_2m <- round(air_temperature_2m, 2),
+    air_pressure_at_sea_level = round(air_pressure_at_sea_level, 1),
+    cloud_area_fraction = round(cloud_area_fraction, 2),
+    relative_humidity_2m = round(relative_humidity_2m, 2),
+    precipitation_amount = round(precipitation_amount, 1),
+    wind_speed_10m = round(wind_speed_10m, 1),
+    wind_direction_10m = round(wind_direction_10m, 0)
+  )
+
+weather25 <- weather25 %>%
+  mutate(
+    air_temperature_2m <- round(air_temperature_2m, 2),
+    air_pressure_at_sea_level = round(air_pressure_at_sea_level, 1),
+    cloud_area_fraction = round(cloud_area_fraction, 2),
+    relative_humidity_2m = round(relative_humidity_2m, 2),
+    precipitation_amount = round(precipitation_amount, 1),
+    wind_speed_10m = round(wind_speed_10m, 1),
+    wind_direction_10m = round(wind_direction_10m, 0)
+  )
+
+weather26 <- weather26 %>%
+  mutate(
+    air_temperature_2m <- round(air_temperature_2m, 2),
+    air_pressure_at_sea_level = round(air_pressure_at_sea_level, 1),
+    cloud_area_fraction = round(cloud_area_fraction, 2),
+    relative_humidity_2m = round(relative_humidity_2m, 2),
+    precipitation_amount = round(precipitation_amount, 1),
+    wind_speed_10m = round(wind_speed_10m, 1),
+    wind_direction_10m = round(wind_direction_10m, 0)
+  )
+
+weather24<- weather24 %>% 
+  rename(Site = name)
+
+weather <- bind_rows(
+  weather24,
+  weather25,
+  weather26
+)
+  
+## Match the two datasets----------
+
+# 1. Standardize hourly timestamp in Europe/Oslo and UTC
+
+pnat_aligned <- pnat_hourly_full %>%
+  mutate(
+    Site = as.character(Site),
+    # Build true Europe/Oslo timestamp from the Date column + hour column
+    dt_oslo = make_datetime(
+      year = year(DATE.12),
+      month = month(DATE.12),
+      day = day(DATE.12),
+      hour = as.integer(hour),
+      min = 0L,
+      sec = 0L,
+      tz = "Europe/Oslo"
+    ),
+    dt_utc = with_tz(dt_oslo, "UTC")
+  ) %>%
+  filter(!is.na(dt_oslo))
+
+weather_aligned <- weather %>%
+  mutate(
+    Site = as.character(Site),
+    dt_utc = floor_date(as.POSIXct(datetime, tz = "UTC"), "hour")
+  ) %>%
+  distinct(Site, dt_utc, .keep_all = TRUE)
+
+dat_wx <- pnat_aligned %>%
+  left_join(weather_aligned, by = c("Site", "dt_utc"), suffix = c("", "_wx")) %>%
+  mutate(
+    Site = factor(Site),
+    doy = yday(dt_oslo),
+    hour_oslo = hour(dt_oslo),
+    present = as.numeric(activity_min > 0)
+  ) %>%
+  filter(!is.na(activity_min))
+
+# Quick check: how many rows matched weather data?
+# mean(!is.na(dat_wx$air_temperature_2m))  0.9877381
+
+# Example with 3 weather variables + seasonality + hour + Site random effect
+# Use k = 7 for doy given your partial-year windows; k = 24 (bs = "cc") for 24-hour cycle
+library(mgcv)
+
+# 1. Use bam() with discrete = TRUE and a fixed p (e.g. 1.52 from your earlier fit)
+#    Also use s(hour_oslo, k = 8) instead of bs = "cc" if hour_oslo only covers partial hours
+gam_wx_fast <- bam(
+  activity_min ~
+    s(doy, k = 7) +
+    s(hour_oslo, k = 8) +
+    s(air_temperature_2m, k = 5) +
+    s(wind_speed_10m, k = 5) +
+    precipitation_amount +
+    s(Site, bs = "re"),
+  data = dat_wx,
+  family = Tweedie(p = 1.52, link = "log"),
+  method = "fREML",
+  discrete = TRUE,
+  select = TRUE
+)
+
+summary(gam_wx_fast)
+
+
+library(dplyr)
+library(ggplot2)
+library(mgcv)
+
+ilink <- family(gam_wx_fast)$linkinv
+
+# Reference values (medians for continuous predictors; first level for factors)
+ref_doy  <- median(dat_wx$doy, na.rm = TRUE)
+ref_hour <- median(dat_wx$hour_oslo, na.rm = TRUE)
+ref_temp <- median(dat_wx$air_temperature_2m, na.rm = TRUE)
+ref_wind <- median(dat_wx$wind_speed_10m, na.rm = TRUE)
+ref_rain <- median(dat_wx$precipitation_amount, na.rm = TRUE)
+ref_site <- levels(dat_wx$Site)[1]
+
+# 1. Temperature curve (across 1st to 99th percentile of observed temp)
+temp_seq <- seq(
+  quantile(dat_wx$air_temperature_2m, 0.01, na.rm = TRUE),
+  quantile(dat_wx$air_temperature_2m, 0.99, na.rm = TRUE),
+  length.out = 100
+)
+
+grid_temp <- data.frame(
+  doy = ref_doy,
+  hour_oslo = ref_hour,
+  air_temperature_2m = temp_seq,
+  wind_speed_10m = ref_wind,
+  precipitation_amount = ref_rain,
+  Site = factor(ref_site, levels = levels(dat_wx$Site))
+)
+
+pred_temp <- predict(gam_wx_fast, newdata = grid_temp, type = "link", se.fit = TRUE, exclude = "s(Site)")
+grid_temp <- grid_temp %>%
+  mutate(
+    fit = ilink(pred_temp$fit),
+    lower = ilink(pred_temp$fit - 1.96 * pred_temp$se.fit),
+    upper = ilink(pred_temp$fit + 1.96 * pred_temp$se.fit)
+  )
+
+ggplot(grid_temp, aes(x = air_temperature_2m, y = fit)) +
+  geom_ribbon(aes(ymin = lower, ymax = upper), alpha = 0.25, fill = "#0072B2") +
+  geom_line(color = "#0072B2", linewidth = 1) +
+  labs(
+    title = "Effect of Air Temperature on Predicted Activity",
+    x = "Air temperature at 2m (°C)",
+    y = "Predicted activity_min (typical site)"
+  ) +
+  theme_minimal()
+
+# 2. Wind speed curve (across 1st to 99th percentile of observed wind)
+wind_seq <- seq(
+  quantile(dat_wx$wind_speed_10m, 0.01, na.rm = TRUE),
+  quantile(dat_wx$wind_speed_10m, 0.99, na.rm = TRUE),
+  length.out = 100
+)
+
+grid_wind <- data.frame(
+  doy = ref_doy,
+  hour_oslo = ref_hour,
+  air_temperature_2m = ref_temp,
+  wind_speed_10m = wind_seq,
+  precipitation_amount = ref_rain,
+  Site = factor(ref_site, levels = levels(dat_wx$Site))
+)
+
+pred_wind <- predict(gam_wx_fast, newdata = grid_wind, type = "link", se.fit = TRUE, exclude = "s(Site)")
+grid_wind <- grid_wind %>%
+  mutate(
+    fit = ilink(pred_wind$fit),
+    lower = ilink(pred_wind$fit - 1.96 * pred_wind$se.fit),
+    upper = ilink(pred_wind$fit + 1.96 * pred_wind$se.fit)
+  )
+
+ggplot(grid_wind, aes(x = wind_speed_10m, y = fit)) +
+  geom_ribbon(aes(ymin = lower, ymax = upper), alpha = 0.25, fill = "#E69F00") +
+  geom_line(color = "#E69F00", linewidth = 1) +
+  labs(
+    title = "Effect of Wind Speed on Predicted Activity",
+    x = "Wind speed at 10m (m/s)",
+    y = "Predicted activity_min (typical site)"
+  ) +
+  theme_minimal()
+
+## Temperature, wind speed, precipitation--------------
+
+library(dplyr)
+library(lubridate)
+
+extra_wx <- c(
+  "air_pressure_at_sea_level",
+  "cloud_area_fraction",
+  "relative_humidity_2m",
+  "wind_direction_10m"
+)
+
+core_wx <- c("air_temperature_2m", "wind_speed_10m", "precipitation_amount")
+all_wx <- c(core_wx, extra_wx)
+
+dat_seasons <- dat_wx %>%
+  mutate(
+    season = case_when(
+      month(dt_oslo) <= 5 ~ "Spring",
+      (month(dt_oslo) == 8 & day(dt_oslo) >= 15) | month(dt_oslo) > 8 ~ "Autumn",
+      TRUE ~ NA_character_
+    ),
+    season = factor(season, levels = c("Spring", "Autumn"))
+  ) %>%
+  filter(!is.na(season))
+
+# 1. Summary stats (min, median, max, % NA, unique values) overall and by season
+dat_seasons %>%
+  group_by(season) %>%
+  summarise(
+    n_rows = n(),
+    mean_activity = mean(activity_min, na.rm = TRUE),
+    prop_zero = mean(activity_min == 0, na.rm = TRUE),
+    across(
+      all_of(all_wx),
+      list(
+        med = ~ median(.x, na.rm = TRUE),
+        iqr = ~ IQR(.x, na.rm = TRUE),
+        na_pct = ~ round(100 * mean(is.na(.x)), 1),
+        n_uniq = ~ n_distinct(.x, na.rm = TRUE)
+      ),
+      .names = "{.col}__{.fn}"
+    ),
+    .groups = "drop"
+  ) %>%
+  print(width = Inf)
+
+# 2. Check correlations among candidate weather variables (excluding wind_direction_10m)
+cor_cand <- cor(
+  dat_seasons[, c(core_wx, "air_pressure_at_sea_level", "cloud_area_fraction", "relative_humidity_2m")],
+  use = "pairwise.complete.obs"
+)
+round(cor_cand, 2)
+
+library(mgcv)
+
+wx_cols_used <- c(
+  "air_temperature_2m",
+  "wind_speed_10m",
+  "precipitation_amount",
+  "air_pressure_at_sea_level",
+  "cloud_area_fraction",
+  "relative_humidity_2m"
+)
+
+dat_mod <- dat_seasons %>%
+  filter(if_all(all_of(c("activity_min", "doy", "hour_oslo", "Site", wx_cols_used)), ~ !is.na(.x)))
+
+bam_spring_autumn <- bam(
+  activity_min ~
+    season +
+    s(hour_oslo, by = season, k = 8) +
+    s(air_temperature_2m, by = season, k = 5) +
+    s(wind_speed_10m, by = season, k = 5) +
+    s(air_pressure_at_sea_level, by = season, k = 5) +
+    s(cloud_area_fraction, by = season, k = 5) +
+    s(relative_humidity_2m, by = season, k = 5) +
+    precipitation_amount +
+    s(Site, bs = "re"),
+  data = dat_mod,
+  family = Tweedie(p = 1.52, link = "log"),
+  method = "fREML",
+  discrete = TRUE,
+  select = TRUE
+)
+
+summary(bam_spring_autumn)
+
+
+ilink <- family(bam_spring_autumn)$linkinv
+ref_hour <- median(dat_mod$hour_oslo, na.rm = TRUE)
+ref_site <- levels(dat_mod$Site)[1]
+
+# Overall medians for non-plotted predictors
+meds <- lapply(dat_mod[, wx_cols_used], median, na.rm = TRUE)
+
+plot_season_weather <- function(var_name, x_label, fill_col_map, col_col_map) {
+  vals <- dat_mod[[var_name]]
+  x_seq <- seq(
+    quantile(vals, 0.01, na.rm = TRUE),
+    quantile(vals, 0.99, na.rm = TRUE),
+    length.out = 100
+  )
+  
+  grid_df <- expand.grid(
+    season = levels(dat_mod$season),
+    x_val = x_seq,
+    stringsAsFactors = FALSE
+  ) %>%
+    mutate(
+      season = factor(season, levels = levels(dat_mod$season)),
+      hour_oslo = ref_hour,
+      Site = factor(ref_site, levels = levels(dat_mod$Site))
+    )
+  
+  for (nm in wx_cols_used) {
+    grid_df[[nm]] <- if (nm == var_name) grid_df$x_val else meds[[nm]]
+  }
+  
+  pr <- predict(
+    bam_spring_autumn,
+    newdata = grid_df,
+    type = "link",
+    se.fit = TRUE,
+    exclude = "s(Site)"
+  )
+  
+  grid_df <- grid_df %>%
+    mutate(
+      fit = ilink(pr$fit),
+      lower = ilink(pr$fit - 1.96 * pr$se.fit),
+      upper = ilink(pr$fit + 1.96 * pr$se.fit)
+    )
+  
+  ggplot(grid_df, aes(x = x_val, y = fit, color = season, fill = season)) +
+    geom_ribbon(aes(ymin = lower, ymax = upper), alpha = 0.2, color = NA) +
+    geom_line(linewidth = 1) +
+    scale_color_manual(values = col_col_map) +
+    scale_fill_manual(values = fill_col_map) +
+    labs(
+      title = paste("Spring vs. Autumn Effect:", x_label),
+      x = x_label,
+      y = "Predicted activity_min (typical site)",
+      color = "Period",
+      fill = "Period"
+    ) +
+    theme_minimal()
+}
+
+pal <- c("Spring" = "#009E73", "Autumn" = "#D55E00")
+
+plot_season_weather("air_temperature_2m", "Air temperature at 2m (°C)", pal, pal)
+plot_season_weather("wind_speed_10m", "Wind speed at 10m (m/s)", pal, pal)
+plot_season_weather("relative_humidity_2m", "Relative humidity (%)", pal, pal)
+plot_season_weather("cloud_area_fraction", "Cloud area fraction", pal, pal)
+plot_season_weather("air_pressure_at_sea_level", "Sea-level air pressure (hPa)", pal, pal)
+
+
+summary(bam_spring_autumn)$dev.expl
+gam.check(bam_spring_autumn)
+
+# Optional leaner model dropping non-significant precipitation_amount
+bam_sa_lean <- bam(
+  activity_min ~
+    season +
+    s(hour_oslo, by = season, k = 8) +
+    s(air_temperature_2m, by = season, k = 5) +
+    s(wind_speed_10m, by = season, k = 5) +
+    s(air_pressure_at_sea_level, by = season, k = 5) +
+    s(cloud_area_fraction, by = season, k = 5) +
+    s(relative_humidity_2m, by = season, k = 5) +
+    s(Site, bs = "re"),
+  data = dat_mod,
+  family = Tweedie(p = 1.52, link = "log"),
+  method = "fREML",
+  discrete = TRUE,
+  select = TRUE
+)
+
+AIC(bam_spring_autumn, bam_sa_lean)
+summary(bam_sa_lean)$dev.expl
+
+library(patchwork)
+
+p_temp  <- plot_season_weather("air_temperature_2m", "Air temperature at 2m (°C)", pal, pal)
+p_wind  <- plot_season_weather("wind_speed_10m", "Wind speed at 10m (m/s)", pal, pal)
+p_pres  <- plot_season_weather("air_pressure_at_sea_level", "Sea-level pressure (hPa)", pal, pal)
+p_hum   <- plot_season_weather("relative_humidity_2m", "Relative humidity (%)", pal, pal)
+p_cloud <- plot_season_weather("cloud_area_fraction", "Cloud area fraction", pal, pal)
+
+(p_temp | p_wind) /
+  (p_pres | p_hum) /
+  (p_cloud | plot_spacer())
+
+## season specific-------------
+
+ilink <- family(bam_spring_autumn)$linkinv
+ref_site <- levels(dat_mod$Site)[1]
+
+# Season-specific medians for holding non-plotted predictors at typical seasonal values
+season_meds <- dat_mod %>%
+  group_by(season) %>%
+  summarise(
+    hour_oslo = median(hour_oslo, na.rm = TRUE),
+    across(all_of(wx_cols_used), ~ median(.x, na.rm = TRUE)),
+    .groups = "drop"
+  )
+
+plot_season_weather_free <- function(var_name, x_label, pal) {
+  # Build a prediction grid clipped to each season's own 1st–99th percentile
+  grid_df <- dat_mod %>%
+    group_by(season) %>%
+    summarise(
+      xmin = quantile(.data[[var_name]], 0.01, na.rm = TRUE),
+      xmax = quantile(.data[[var_name]], 0.99, na.rm = TRUE),
+      .groups = "drop"
+    ) %>%
+    rowwise() %>%
+    do({
+      data.frame(
+        season = .$season,
+        x_val = seq(.$xmin, .$xmax, length.out = 100),
+        stringsAsFactors = FALSE
+      )
+    }) %>%
+    ungroup() %>%
+    mutate(
+      season = factor(season, levels = levels(dat_mod$season)),
+      Site = factor(ref_site, levels = levels(dat_mod$Site))
+    ) %>%
+    left_join(season_meds, by = "season")
+  
+  # Overwrite the focal predictor with its season-specific sequence
+  grid_df[[var_name]] <- grid_df$x_val
+  
+  pr <- predict(
+    bam_spring_autumn,
+    newdata = grid_df,
+    type = "link",
+    se.fit = TRUE,
+    exclude = "s(Site)"
+  )
+  
+  grid_df <- grid_df %>%
+    mutate(
+      fit = ilink(pr$fit),
+      lower = ilink(pr$fit - 1.96 * pr$se.fit),
+      upper = ilink(pr$fit + 1.96 * pr$se.fit)
+    )
+  
+  ggplot(grid_df, aes(x = x_val, y = fit, color = season, fill = season)) +
+    geom_ribbon(aes(ymin = lower, ymax = upper), alpha = 0.25, color = NA) +
+    geom_line(linewidth = 1) +
+    facet_wrap(~ season, scales = "free") +
+    scale_color_manual(values = pal, guide = "none") +
+    scale_fill_manual(values = pal, guide = "none") +
+    labs(
+      title = x_label,
+      x = x_label,
+      y = "Predicted activity_min"
+    ) +
+    theme_minimal()
+}
+
+pal <- c("Spring" = "#009E73", "Autumn" = "#D55E00")
+
+p_temp  <- plot_season_weather_free("air_temperature_2m", "Air temperature at 2m (°C)", pal)
+p_wind  <- plot_season_weather_free("wind_speed_10m", "Wind speed at 10m (m/s)", pal)
+p_pres  <- plot_season_weather_free("air_pressure_at_sea_level", "Sea-level pressure (hPa)", pal)
+p_hum   <- plot_season_weather_free("relative_humidity_2m", "Relative humidity (%)", pal)
+p_cloud <- plot_season_weather_free("cloud_area_fraction", "Cloud area fraction", pal)
+
+# Print individually so each Spring/Autumn pair is large and legible
+p_temp
+p_wind
+p_pres
+p_hum
+p_cloud
+
+library(dplyr)
+library(ggplot2)
+library(mgcv)
+
+ilink <- family(bam_spring_autumn)$linkinv
+ref_site <- levels(dat_mod$Site)[1]
+
+season_meds <- dat_mod %>%
+  group_by(season) %>%
+  summarise(
+    hour_oslo = median(hour_oslo, na.rm = TRUE),
+    across(all_of(wx_cols_used), ~ median(.x, na.rm = TRUE)),
+    .groups = "drop"
+  )
+
+plot_season_weather_free <- function(var_name, x_label, pal, zero_min = FALSE) {
+  grid_df <- dat_mod %>%
+    group_by(season) %>%
+    summarise(
+      xmin = if (zero_min) 0 else quantile(.data[[var_name]], 0.01, na.rm = TRUE),
+      xmax = quantile(.data[[var_name]], 0.99, na.rm = TRUE),
+      .groups = "drop"
+    ) %>%
+    rowwise() %>%
+    do({
+      data.frame(
+        season = .$season,
+        x_val = seq(.$xmin, max(.$xmax, .$xmin + 0.1), length.out = 100),
+        stringsAsFactors = FALSE
+      )
+    }) %>%
+    ungroup() %>%
+    mutate(
+      season = factor(season, levels = levels(dat_mod$season)),
+      Site = factor(ref_site, levels = levels(dat_mod$Site))
+    ) %>%
+    left_join(season_meds, by = "season")
+  
+  grid_df[[var_name]] <- grid_df$x_val
+  
+  pr <- predict(
+    bam_spring_autumn,
+    newdata = grid_df,
+    type = "link",
+    se.fit = TRUE,
+    exclude = "s(Site)"
+  )
+  
+  grid_df <- grid_df %>%
+    mutate(
+      fit = ilink(pr$fit),
+      lower = ilink(pr$fit - 1.96 * pr$se.fit),
+      upper = ilink(pr$fit + 1.96 * pr$se.fit)
+    )
+  
+  ggplot(grid_df, aes(x = x_val, y = fit, color = season, fill = season)) +
+    geom_ribbon(aes(ymin = lower, ymax = upper), alpha = 0.25, color = NA) +
+    geom_line(linewidth = 1) +
+    facet_wrap(~ season, scales = "free") +
+    scale_color_manual(values = pal, guide = "none") +
+    scale_fill_manual(values = pal, guide = "none") +
+    labs(
+      title = x_label,
+      x = x_label,
+      y = "Predicted activity_min"
+    ) +
+    theme_minimal()
+}
+
+pal <- c("Spring" = "#009E73", "Autumn" = "#D55E00")
+
+p_rain <- plot_season_weather_free("precipitation_amount", "Precipitation amount (mm)", pal, zero_min = TRUE)
+p_rain
+
+fit_one_season <- function(season_name) {
+  df_s <- dat_mod %>%
+    filter(season == season_name) %>%
+    droplevels()
+  
+  bam(
+    activity_min ~
+      s(hour_oslo, k = 8) +
+      s(air_temperature_2m, k = 5) +
+      s(wind_speed_10m, k = 5) +
+      s(air_pressure_at_sea_level, k = 5) +
+      s(cloud_area_fraction, k = 5) +
+      s(relative_humidity_2m, k = 5) +
+      precipitation_amount +
+      s(Site, bs = "re"),
+    data = df_s,
+    family = Tweedie(p = 1.52, link = "log"),
+    method = "fREML",
+    discrete = TRUE,
+    select = TRUE
+  )
+}
+
+bam_spring <- fit_one_season("Spring")
+bam_autumn <- fit_one_season("Autumn")
+
+summary(bam_spring)
+summary(bam_autumn)
+
+## separate models
+
+
+wx_six <- c(
+  "air_temperature_2m",
+  "wind_speed_10m",
+  "air_pressure_at_sea_level",
+  "cloud_area_fraction",
+  "relative_humidity_2m",
+  "precipitation_amount"
+)
+
+plot_single_season_var <- function(mod, df_season, season_label, var_name, x_label, color_hex, zero_min = FALSE) {
+  ilink <- family(mod)$linkinv
+  ref_site <- levels(df_season$Site)[1]
+  ref_hour <- median(df_season$hour_oslo, na.rm = TRUE)
+  
+  # Medians for all 6 weather variables within this season
+  meds <- lapply(df_season[, wx_six, drop = FALSE], median, na.rm = TRUE)
+  
+  x_vals <- df_season[[var_name]]
+  xmin <- if (zero_min) 0 else quantile(x_vals, 0.01, na.rm = TRUE)
+  xmax <- quantile(x_vals, 0.99, na.rm = TRUE)
+  x_seq <- seq(xmin, max(xmax, xmin + 0.1), length.out = 100)
+  
+  grid_df <- data.frame(
+    hour_oslo = ref_hour,
+    Site = factor(ref_site, levels = levels(df_season$Site)),
+    x_val = x_seq,
+    stringsAsFactors = FALSE
+  )
+  
+  for (nm in wx_six) {
+    grid_df[[nm]] <- if (nm == var_name) grid_df$x_val else meds[[nm]]
+  }
+  
+  pr <- predict(
+    mod,
+    newdata = grid_df,
+    type = "link",
+    se.fit = TRUE,
+    exclude = "s(Site)"
+  )
+  
+  grid_df <- grid_df %>%
+    mutate(
+      season = season_label,
+      fit = ilink(pr$fit),
+      lower = ilink(pr$fit - 1.96 * pr$se.fit),
+      upper = ilink(pr$fit + 1.96 * pr$se.fit)
+    )
+  
+  ggplot(grid_df, aes(x = x_val, y = fit)) +
+    geom_ribbon(aes(ymin = lower, ymax = upper), alpha = 0.25, fill = color_hex) +
+    geom_line(color = color_hex, linewidth = 1) +
+    labs(
+      title = paste0(season_label, ": ", x_label),
+      x = x_label,
+      y = "Predicted activity_min"
+    ) +
+    theme_minimal()
+}
+
+df_spring <- dat_mod %>% filter(season == "Spring") %>% droplevels()
+df_autumn <- dat_mod %>% filter(season == "Autumn") %>% droplevels()
+
+var_specs <- list(
+  list(var = "air_temperature_2m",     label = "Air temperature at 2m (°C)", zero_min = FALSE),
+  list(var = "wind_speed_10m",         label = "Wind speed at 10m (m/s)",    zero_min = FALSE),
+  list(var = "air_pressure_at_sea_level",label = "Sea-level pressure (hPa)",   zero_min = FALSE),
+  list(var = "cloud_area_fraction",    label = "Cloud area fraction",        zero_min = FALSE),
+  list(var = "relative_humidity_2m",   label = "Relative humidity (%)",      zero_min = FALSE),
+  list(var = "precipitation_amount",   label = "Precipitation amount (mm)",  zero_min = TRUE)
+)
+
+col_spring <- "#009E73"
+col_autumn <- "#D55E00"
+
+paired_plots <- lapply(var_specs, function(sp) {
+  p_sp <- plot_single_season_var(
+    bam_spring, df_spring, "Spring", sp$var, sp$label, col_spring, zero_min = sp$zero_min
+  )
+  p_au <- plot_single_season_var(
+    bam_autumn, df_autumn, "Autumn", sp$var, sp$label, col_autumn, zero_min = sp$zero_min
+  )
+  p_sp | p_au
+})
+
+names(paired_plots) <- sapply(var_specs, function(sp) sp$var)
+
+# Print each variable's Spring (left) vs. Autumn (right) pair
+paired_plots$air_temperature_2m
+paired_plots$wind_speed_10m
+paired_plots$air_pressure_at_sea_level
+paired_plots$cloud_area_fraction
+paired_plots$relative_humidity_2m
+paired_plots$precipitation_amount
+
+library(dplyr)
+library(mgcv)
+
+wx_four <- c(
+  "air_temperature_2m",
+  "wind_speed_10m",
+  "air_pressure_at_sea_level",
+  "precipitation_amount"
+)
+
+fit_one_season_4wx <- function(season_name) {
+  df_s <- dat_seasons %>%
+    filter(
+      season == season_name,
+      if_all(all_of(c("activity_min", "hour_oslo", "Site", wx_four)), ~ !is.na(.x))
+    ) %>%
+    droplevels()
+  
+  bam(
+    activity_min ~
+      s(hour_oslo, k = 8) +
+      s(air_temperature_2m, k = 5) +
+      s(wind_speed_10m, k = 5) +
+      s(air_pressure_at_sea_level, k = 5) +
+      precipitation_amount +
+      s(Site, bs = "re"),
+    data = df_s,
+    family = Tweedie(p = 1.52, link = "log"),
+    method = "fREML",
+    discrete = TRUE,
+    select = TRUE
+  )
+}
+
+df_spring_4 <- dat_seasons %>%
+  filter(season == "Spring", if_all(all_of(c("activity_min", "hour_oslo", "Site", wx_four)), ~ !is.na(.x))) %>%
+  droplevels()
+
+df_autumn_4 <- dat_seasons %>%
+  filter(season == "Autumn", if_all(all_of(c("activity_min", "hour_oslo", "Site", wx_four)), ~ !is.na(.x))) %>%
+  droplevels()
+
+bam_spring_4 <- fit_one_season_4wx("Spring")
+bam_autumn_4 <- fit_one_season_4wx("Autumn")
+
+summary(bam_spring_4)
+summary(bam_autumn_4)
+
+library(ggplot2)
+library(patchwork)
+
+plot_single_season_4wx <- function(mod, df_season, season_label, var_name, x_label, color_hex, zero_min = FALSE) {
+  ilink <- family(mod)$linkinv
+  ref_site <- levels(df_season$Site)[1]
+  ref_hour <- median(df_season$hour_oslo, na.rm = TRUE)
+  
+  meds <- lapply(df_season[, wx_four, drop = FALSE], median, na.rm = TRUE)
+  
+  x_vals <- df_season[[var_name]]
+  xmin <- if (zero_min) 0 else quantile(x_vals, 0.01, na.rm = TRUE)
+  xmax <- quantile(x_vals, 0.99, na.rm = TRUE)
+  x_seq <- seq(xmin, max(xmax, xmin + 0.1), length.out = 100)
+  
+  grid_df <- data.frame(
+    hour_oslo = ref_hour,
+    Site = factor(ref_site, levels = levels(df_season$Site)),
+    x_val = x_seq,
+    stringsAsFactors = FALSE
+  )
+  
+  for (nm in wx_four) {
+    grid_df[[nm]] <- if (nm == var_name) grid_df$x_val else meds[[nm]]
+  }
+  
+  pr <- predict(
+    mod,
+    newdata = grid_df,
+    type = "link",
+    se.fit = TRUE,
+    exclude = "s(Site)"
+  )
+  
+  grid_df <- grid_df %>%
+    mutate(
+      fit = ilink(pr$fit),
+      lower = ilink(pr$fit - 1.96 * pr$se.fit),
+      upper = ilink(pr$fit + 1.96 * pr$se.fit)
+    )
+  
+  ggplot(grid_df, aes(x = x_val, y = fit)) +
+    geom_ribbon(aes(ymin = lower, ymax = upper), alpha = 0.25, fill = color_hex) +
+    geom_line(color = color_hex, linewidth = 1) +
+    labs(
+      title = paste0(season_label, ": ", x_label),
+      x = x_label,
+      y = "Predicted activity_min"
+    ) +
+    theme_minimal()
+}
+
+var_specs_4 <- list(
+  list(var = "air_temperature_2m",      label = "Air temperature at 2m (°C)", zero_min = FALSE),
+  list(var = "wind_speed_10m",          label = "Wind speed at 10m (m/s)",    zero_min = FALSE),
+  list(var = "air_pressure_at_sea_level", label = "Sea-level pressure (hPa)",   zero_min = FALSE),
+  list(var = "precipitation_amount",    label = "Precipitation amount (mm)",  zero_min = TRUE)
+)
+
+paired_plots_4 <- lapply(var_specs_4, function(sp) {
+  p_sp <- plot_single_season_4wx(
+    bam_spring_4, df_spring_4, "Spring", sp$var, sp$label, "#009E73", zero_min = sp$zero_min
+  )
+  p_au <- plot_single_season_4wx(
+    bam_autumn_4, df_autumn_4, "Autumn", sp$var, sp$label, "#D55E00", zero_min = sp$zero_min
+  )
+  p_sp | p_au
+})
+
+names(paired_plots_4) <- sapply(var_specs_4, function(sp) sp$var)
+
+paired_plots_4$air_temperature_2m
+paired_plots_4$wind_speed_10m
+paired_plots_4$air_pressure_at_sea_level
+paired_plots_4$precipitation_amount
+
+library(ggplot2)
+library(patchwork)
+
+# Helper to format left (Spring) and right (Autumn) panels in a row
+make_row <- function(pair_plot, show_y_left = TRUE) {
+  p_left <- pair_plot[[1]] +
+    labs(title = sub("^Spring:\\s*", "", pair_plot[[1]]$labels$title)) +
+    theme(plot.title = element_text(size = 11, face = "bold"))
+  
+  p_right <- pair_plot[[2]] +
+    labs(
+      title = sub("^Autumn:\\s*", "", pair_plot[[2]]$labels$title),
+      y = NULL
+    ) +
+    theme(plot.title = element_text(size = 11, face = "bold"))
+  
+  if (!show_y_left) {
+    p_left <- p_left + labs(y = NULL)
+  }
+  
+  p_left | p_right
+}
+
+fig_4x2 <- (
+  make_row(paired_plots_4$air_temperature_2m,      show_y_left = TRUE) /
+    make_row(paired_plots_4$wind_speed_10m,          show_y_left = TRUE) /
+    make_row(paired_plots_4$air_pressure_at_sea_level, show_y_left = TRUE) /
+    make_row(paired_plots_4$precipitation_amount,    show_y_left = TRUE)
+) +
+  plot_annotation(
+    title = "Nathusius' Pipistrelle Predicted Activity Across Weather Predictors",
+    subtitle = "Left: Spring (through June, green) | Right: Autumn (mid-August onward, orange) — free y-axes",
+    caption = "Ribbons show 95% CIs at a typical site (s(Site) excluded) with other predictors at seasonal medians.",
+    theme = theme(
+      plot.title = element_text(size = 14, face = "bold"),
+      plot.subtitle = element_text(size = 11, color = "grey30"),
+      plot.caption = element_text(size = 9, color = "grey40")
+    )
+  )
+
+fig_4x2
+
+# year as fixed factor
+
+library(dplyr)
+library(lubridate)
+library(mgcv)
+
+df_spring_4 <- df_spring_4 %>%
+  mutate(year_f = factor(year(dt_oslo))) %>%
+  droplevels()
+
+df_autumn_4 <- df_autumn_4 %>%
+  mutate(year_f = factor(year(dt_oslo))) %>%
+  droplevels()
+
+bam_spring_yr <- bam(
+  activity_min ~
+    year_f +
+    s(hour_oslo, k = 8) +
+    s(air_temperature_2m, k = 5) +
+    s(wind_speed_10m, k = 5) +
+    s(air_pressure_at_sea_level, k = 5) +
+    precipitation_amount +
+    s(Site, bs = "re"),
+  data = df_spring_4,
+  family = Tweedie(p = 1.52, link = "log"),
+  method = "fREML",
+  discrete = TRUE,
+  select = TRUE
+)
+
+bam_autumn_yr <- bam(
+  activity_min ~
+    year_f +
+    s(hour_oslo, k = 8) +
+    s(air_temperature_2m, k = 5) +
+    s(wind_speed_10m, k = 5) +
+    s(air_pressure_at_sea_level, k = 5) +
+    precipitation_amount +
+    s(Site, bs = "re"),
+  data = df_autumn_4,
+  family = Tweedie(p = 1.52, link = "log"),
+  method = "fREML",
+  discrete = TRUE,
+  select = TRUE
+)
+
+summary(bam_spring_yr)
+summary(bam_autumn_yr)
+AIC(bam_spring_4, bam_spring_yr)
+AIC(bam_autumn_4, bam_autumn_yr)
+
+library(dplyr)
+library(ggplot2)
+library(mgcv)
+library(patchwork)
+
+plot_single_season_yr <- function(mod, df_season, season_label, var_name, x_label, color_hex, zero_min = FALSE) {
+  ilink <- family(mod)$linkinv
+  ref_site <- levels(df_season$Site)[1]
+  ref_year <- levels(df_season$year_f)[1]
+  ref_hour <- median(df_season$hour_oslo, na.rm = TRUE)
+  
+  meds <- lapply(df_season[, wx_four, drop = FALSE], median, na.rm = TRUE)
+  
+  x_vals <- df_season[[var_name]]
+  xmin <- if (zero_min) 0 else quantile(x_vals, 0.01, na.rm = TRUE)
+  xmax <- quantile(x_vals, 0.99, na.rm = TRUE)
+  x_seq <- seq(xmin, max(xmax, xmin + 0.1), length.out = 100)
+  
+  grid_df <- data.frame(
+    hour_oslo = ref_hour,
+    Site = factor(ref_site, levels = levels(df_season$Site)),
+    year_f = factor(ref_year, levels = levels(df_season$year_f)),
+    x_val = x_seq,
+    stringsAsFactors = FALSE
+  )
+  
+  for (nm in wx_four) {
+    grid_df[[nm]] <- if (nm == var_name) grid_df$x_val else meds[[nm]]
+  }
+  
+  pr <- predict(
+    mod,
+    newdata = grid_df,
+    type = "link",
+    se.fit = TRUE,
+    exclude = "s(Site)"
+  )
+  
+  grid_df <- grid_df %>%
+    mutate(
+      fit = ilink(pr$fit),
+      lower = ilink(pr$fit - 1.96 * pr$se.fit),
+      upper = ilink(pr$fit + 1.96 * pr$se.fit)
+    )
+  
+  ggplot(grid_df, aes(x = x_val, y = fit)) +
+    geom_ribbon(aes(ymin = lower, ymax = upper), alpha = 0.25, fill = color_hex) +
+    geom_line(color = color_hex, linewidth = 1) +
+    labs(
+      title = paste0(season_label),
+      x = x_label,
+      y = "Predicted activity (min/h)"
+    ) +
+    theme_minimal()
+}
+
+var_specs_4 <- list(
+  list(var = "air_temperature_2m",      label = "Air temperature (°C)", zero_min = FALSE),
+  list(var = "wind_speed_10m",          label = "Wind speed (m/s)",    zero_min = FALSE),
+  list(var = "air_pressure_at_sea_level", label = "Air pressure (hPa)",   zero_min = FALSE),
+  list(var = "precipitation_amount",    label = "Precipitation (mm)",  zero_min = TRUE)
+)
+
+paired_plots_yr <- lapply(var_specs_4, function(sp) {
+  p_sp <- plot_single_season_yr(
+    bam_spring_yr, df_spring_4, "Spring", sp$var, sp$label, "#009E73", zero_min = sp$zero_min
+  )
+  p_au <- plot_single_season_yr(
+    bam_autumn_yr, df_autumn_4, "Autumn", sp$var, sp$label, "#D55E00", zero_min = sp$zero_min
+  )
+  p_sp | p_au
+})
+
+names(paired_plots_yr) <- sapply(var_specs_4, function(sp) sp$var)
+
+paired_plots_yr$air_temperature_2m
+paired_plots_yr$wind_speed_10m
+paired_plots_yr$air_pressure_at_sea_level
+paired_plots_yr$precipitation_amount
+
+library(ggplot2)
+library(patchwork)
+
+# Extract Spring (left) and Autumn (right) panels, removing all subplot titles and y labels
+clean_pair <- function(pair_plot, top_row = FALSE) {
+  p_sp <- pair_plot[[1]] +
+    labs(
+      title = if (top_row) "Spring" else NULL,
+      y = NULL
+    ) +
+    theme(
+      plot.title = element_text(size = 13, face = "bold", hjust = 0.5)
+    )
+  
+  p_au <- pair_plot[[2]] +
+    labs(
+      title = if (top_row) "Autumn" else NULL,
+      y = NULL
+    ) +
+    theme(
+      plot.title = element_text(size = 13, face = "bold", hjust = 0.5)
+    )
+  
+  p_sp | p_au
+}
+
+grid_4x2 <- (
+  clean_pair(paired_plots_yr$air_temperature_2m,      top_row = TRUE) /
+    clean_pair(paired_plots_yr$wind_speed_10m,          top_row = FALSE) /
+    clean_pair(paired_plots_yr$air_pressure_at_sea_level, top_row = FALSE) /
+    clean_pair(paired_plots_yr$precipitation_amount,    top_row = FALSE)
+)
+
+# Dedicated vertical y-axis title spanning all 4 rows on the left
+y_title_panel <- ggplot() +
+  annotate(
+    "text",
+    x = 0.5,
+    y = 0.5,
+    label = "Predicted activity (min/h)",
+    angle = 90,
+    size = 4.2
+  ) +
+  theme_void()
+
+final_4x2 <- (y_title_panel | grid_4x2) +
+  plot_layout(widths = c(0.04, 1))
+
+final_4x2
+
+## Wind----------------------------------------
+
+# make wind plot- the wind at night usually and then next to it the wind bats use to fly.
+
+library(dplyr)
+library(ggplot2)
+library(patchwork)
+
+# 16 compass sectors (22.5 degrees each, centered on 0 = N, 22.5 = NNE, ..., 337.5 = NNW)
+library(dplyr)
+library(ggplot2)
+library(patchwork)
+
+dir_labels <- c(
+  "N", "NNE", "NE", "ENE",
+  "E", "ESE", "SE", "SSE",
+  "S", "SSW", "SW", "WSW",
+  "W", "WNW", "NW", "NNW"
+)
+
+wind_rate_df <- dat_seasons %>%
+  filter(!is.na(wind_direction_10m), !is.na(activity_min)) %>%
+  mutate(
+    dir_shifted = (wind_direction_10m + 11.25) %% 360,
+    sector_idx = floor(dir_shifted / 22.5) + 1,
+    sector = factor(dir_labels[sector_idx], levels = dir_labels),
+    sector_deg = (sector_idx - 1) * 22.5
+  ) %>%
+  group_by(season, sector, sector_deg) %>%
+  summarise(
+    n_hours = n(),
+    mean_activity = mean(activity_min, na.rm = TRUE),
+    .groups = "drop"
+  ) %>%
+  group_by(season) %>%
+  mutate(
+    pct_hours = 100 * n_hours / sum(n_hours),
+    scale_factor = max(pct_hours, na.rm = TRUE) / max(mean_activity, na.rm = TRUE),
+    mean_activity_scaled = mean_activity * scale_factor
+  ) %>%
+  ungroup()
+
+# plot
+
+make_wind_rate_rose <- function(
+    df_sub,
+    season_name,
+    bar_fill,
+    line_col,
+    bar_label = "Wind hours (%)",
+    line_label = "Mean activity (min/hr)"
+) {
+  df_ord <- df_sub %>% arrange(sector_deg)
+  
+  # Close the periodic loop at 360 degrees (identical to 0 degrees / N)
+  x_knots <- c(df_ord$sector_deg, 360)
+  y_knots <- c(df_ord$mean_activity_scaled, df_ord$mean_activity_scaled[1])
+  
+  sp <- spline(x = x_knots, y = y_knots, n = 361, method = "periodic")
+  smooth_df <- data.frame(
+    sector_deg = sp$x,
+    mean_activity_scaled = pmax(sp$y, 0),
+    series = line_label,
+    stringsAsFactors = FALSE
+  )
+  
+  bars_df <- df_sub %>%
+    mutate(series = bar_label)
+  
+  max_r <- max(c(df_sub$pct_hours, smooth_df$mean_activity_scaled), na.rm = TRUE) * 1.12
+  peak_rate <- max(df_sub$mean_activity, na.rm = TRUE)
+  
+  ggplot() +
+    geom_col(
+      data = bars_df,
+      aes(x = sector_deg, y = pct_hours, fill = series),
+      width = 20,
+      alpha = 0.35,
+      color = "white",
+      linewidth = 0.3
+    ) +
+    geom_path(
+      data = smooth_df,
+      aes(x = sector_deg, y = mean_activity_scaled, color = series),
+      linewidth = 1.15
+    ) +
+    geom_point(
+      data = df_sub,
+      aes(x = sector_deg, y = mean_activity_scaled),
+      color = line_col,
+      size = 2
+    ) +
+   # geom_text(
+   #   data = df_sub %>% filter(mean_activity >= quantile(mean_activity, 0.75, na.rm = TRUE)),
+    #  aes(x = sector_deg, y = mean_activity_scaled, label = round(mean_activity, 2)),
+   #   color = line_col,
+   #   size = 2.6,
+   #   vjust = -0.6
+  #  ) +
+    scale_fill_manual(
+      name = NULL,
+      values = setNames(bar_fill, bar_label)
+    ) +
+    scale_color_manual(
+      name = NULL,
+      values = setNames(line_col, line_label)
+    ) +
+    coord_polar(start = 0) +
+    scale_x_continuous(
+      limits = c(0, 360),
+      breaks = seq(0, 337.5, by = 22.5),
+      labels = dir_labels
+    ) +
+    scale_y_continuous(limits = c(0, max_r)) +
+    labs(
+      title = season_name,
+      subtitle = sprintf("Peak mean activity = %.2f min/hr", peak_rate),
+      x = NULL,
+      y = "Wind share (%)"
+    ) +
+    theme_minimal() +
+    theme(
+      plot.title = element_text(face = "bold", size = 12),
+      plot.subtitle = element_text(size = 8.5, color = "grey35"),
+      axis.text.x = element_text(size = 8.5, face = "bold"),
+      panel.grid.minor = element_blank(),
+      legend.position = "bottom"
+    )
+}
+
+p_rate_spring <- make_wind_rate_rose(
+  wind_rate_df %>% filter(season == "Spring"),
+  "Spring",
+  bar_fill = "#7FBC8C",
+  line_col = "#006D5B",
+  bar_label = "Spring wind hours (%)",
+  line_label = "Spring mean activity (min/hr)"
+)
+
+p_rate_autumn <- make_wind_rate_rose(
+  wind_rate_df %>% filter(season == "Autumn"),
+  "Autumn",
+  bar_fill = "#E69F66",
+  line_col = "#B23A00",
+  bar_label = "Autumn wind hours (%)",
+  line_label = "Autumn mean activity (min/hr)"
+)
+
+(p_rate_spring | p_rate_autumn) +
+  plot_layout(guides = "collect") &
+  theme(legend.position = "bottom")
+
+
+
+## only for coastal data------------------------------
+
+# align weather
+
+pnat_aligned_c <- pnat_hourly_full_c %>%
+  mutate(
+    Site = as.character(Site),
+    # Build true Europe/Oslo timestamp from the Date column + hour column
+    dt_oslo = make_datetime(
+      year = year(DATE.12),
+      month = month(DATE.12),
+      day = day(DATE.12),
+      hour = as.integer(hour),
+      min = 0L,
+      sec = 0L,
+      tz = "Europe/Oslo"
+    ),
+    dt_utc = with_tz(dt_oslo, "UTC")
+  ) %>%
+  filter(!is.na(dt_oslo))
+
+weather_aligned <- weather %>%
+  mutate(
+    Site = as.character(Site),
+    dt_utc = floor_date(as.POSIXct(datetime, tz = "UTC"), "hour")
+  ) %>%
+  distinct(Site, dt_utc, .keep_all = TRUE)
+
+dat_wxc <- pnat_aligned_c %>%
+  left_join(weather_aligned, by = c("Site", "dt_utc"), suffix = c("", "_wx")) %>%
+  mutate(
+    Site = factor(Site),
+    doy = yday(dt_oslo),
+    hour_oslo = hour(dt_oslo),
+    present = as.numeric(activity_min > 0)
+  ) %>%
+  filter(!is.na(activity_min))
+
+dat_seasons_c <- dat_wxc %>%
+  mutate(
+    season = case_when(
+      month(dt_oslo) <= 5 ~ "Spring",
+      (month(dt_oslo) == 8 & day(dt_oslo) >= 15) | month(dt_oslo) > 8 ~ "Autumn",
+      TRUE ~ NA_character_
+    ),
+    season = factor(season, levels = c("Spring", "Autumn"))
+  ) %>%
+  filter(!is.na(season))
+
+
+dir_labels <- c(
+  "N", "NNE", "NE", "ENE",
+  "E", "ESE", "SE", "SSE",
+  "S", "SSW", "SW", "WSW",
+  "W", "WNW", "NW", "NNW"
+)
+
+wind_rate_df_c <- dat_seasons_c %>%
+  filter(!is.na(wind_direction_10m), !is.na(activity_min)) %>%
+  mutate(
+    dir_shifted = (wind_direction_10m + 11.25) %% 360,
+    sector_idx = floor(dir_shifted / 22.5) + 1,
+    sector = factor(dir_labels[sector_idx], levels = dir_labels),
+    sector_deg = (sector_idx - 1) * 22.5
+  ) %>%
+  group_by(season, sector, sector_deg) %>%
+  summarise(
+    n_hours = n(),
+    mean_activity = mean(activity_min, na.rm = TRUE),
+    .groups = "drop"
+  ) %>%
+  group_by(season) %>%
+  mutate(
+    pct_hours = 100 * n_hours / sum(n_hours),
+    scale_factor = max(pct_hours, na.rm = TRUE) / max(mean_activity, na.rm = TRUE),
+    mean_activity_scaled = mean_activity * scale_factor
+  ) %>%
+  ungroup()
+
+# plot
+
+make_wind_rate_rose <- function(
+    df_sub,
+    season_name,
+    bar_fill,
+    line_col,
+    bar_label = "Wind hours (%)",
+    line_label = "Mean activity (min/hr)"
+) {
+  df_ord <- df_sub %>% arrange(sector_deg)
+  
+  # Close the periodic loop at 360 degrees (identical to 0 degrees / N)
+  x_knots <- c(df_ord$sector_deg, 360)
+  y_knots <- c(df_ord$mean_activity_scaled, df_ord$mean_activity_scaled[1])
+  
+  sp <- spline(x = x_knots, y = y_knots, n = 361, method = "periodic")
+  smooth_df <- data.frame(
+    sector_deg = sp$x,
+    mean_activity_scaled = pmax(sp$y, 0),
+    series = line_label,
+    stringsAsFactors = FALSE
+  )
+  
+  bars_df <- df_sub %>%
+    mutate(series = bar_label)
+  
+  max_r <- max(c(df_sub$pct_hours, smooth_df$mean_activity_scaled), na.rm = TRUE) * 1.12
+  peak_rate <- max(df_sub$mean_activity, na.rm = TRUE)
+  
+  ggplot() +
+    geom_col(
+      data = bars_df,
+      aes(x = sector_deg, y = pct_hours, fill = series),
+      width = 20,
+      alpha = 0.35,
+      color = "white",
+      linewidth = 0.3
+    ) +
+    geom_path(
+      data = smooth_df,
+      aes(x = sector_deg, y = mean_activity_scaled, color = series),
+      linewidth = 1.15
+    ) +
+    geom_point(
+      data = df_sub,
+      aes(x = sector_deg, y = mean_activity_scaled),
+      color = line_col,
+      size = 2
+    ) +
+    # geom_text(
+    #   data = df_sub %>% filter(mean_activity >= quantile(mean_activity, 0.75, na.rm = TRUE)),
+    #  aes(x = sector_deg, y = mean_activity_scaled, label = round(mean_activity, 2)),
+    #   color = line_col,
+    #   size = 2.6,
+    #   vjust = -0.6
+    #  ) +
+    scale_fill_manual(
+      name = NULL,
+      values = setNames(bar_fill, bar_label)
+    ) +
+    scale_color_manual(
+      name = NULL,
+      values = setNames(line_col, line_label)
+    ) +
+    coord_polar(start = 0) +
+    scale_x_continuous(
+      limits = c(0, 360),
+      breaks = seq(0, 337.5, by = 22.5),
+      labels = dir_labels
+    ) +
+    scale_y_continuous(limits = c(0, max_r)) +
+    labs(
+      title = season_name,
+      subtitle = sprintf("Peak mean activity = %.2f min/hr", peak_rate),
+      x = NULL,
+      y = "Wind share (%)"
+    ) +
+    theme_minimal() +
+    theme(
+      plot.title = element_text(face = "bold", size = 12),
+      plot.subtitle = element_text(size = 8.5, color = "grey35"),
+      axis.text.x = element_text(size = 8.5, face = "bold"),
+      panel.grid.minor = element_blank(),
+      legend.position = "bottom"
+    )
+}
+
+p_rate_spring_c <- make_wind_rate_rose(
+  wind_rate_df_c %>% filter(season == "Spring"),
+  "Spring",
+  bar_fill = "#7FBC8C",
+  line_col = "#006D5B",
+  bar_label = "Spring wind hours (%)",
+  line_label = "Spring mean activity (min/hr)"
+)
+
+p_rate_autumn_c <- make_wind_rate_rose(
+  wind_rate_df_c %>% filter(season == "Autumn"),
+  "Autumn",
+  bar_fill = "#E69F66",
+  line_col = "#B23A00",
+  bar_label = "Autumn wind hours (%)",
+  line_label = "Autumn mean activity (min/hr)"
+)
+
+(p_rate_spring_c | p_rate_autumn_c) +
+  plot_layout(guides = "collect") &
+  theme(legend.position = "bottom")
+
+# with activity minutes:
+
+dir_labels <- c(
+  "N", "NNE", "NE", "ENE",
+  "E", "ESE", "SE", "SSE",
+  "S", "SSW", "SW", "WSW",
+  "W", "WNW", "NW", "NNW"
+)
+
+wind_total_df <- dat_seasons %>%
+  filter(!is.na(wind_direction_10m), !is.na(activity_min)) %>%
+  mutate(
+    dir_shifted = (wind_direction_10m + 11.25) %% 360,
+    sector_idx = floor(dir_shifted / 22.5) + 1,
+    sector = factor(dir_labels[sector_idx], levels = dir_labels),
+    sector_deg = (sector_idx - 1) * 22.5
+  ) %>%
+  group_by(season, sector, sector_deg) %>%
+  summarise(
+    n_hours = n(),
+    total_activity_min = sum(activity_min, na.rm = TRUE),
+    .groups = "drop"
+  ) %>%
+  group_by(season) %>%
+  mutate(
+    pct_hours = 100 * n_hours / sum(n_hours),
+    scale_factor = max(pct_hours, na.rm = TRUE) / max(total_activity_min, na.rm = TRUE),
+    total_activity_scaled = total_activity_min * scale_factor
+  ) %>%
+  ungroup()
+
+make_wind_total_rose <- function(df_sub, season_name, bar_fill, line_col) {
+  df_ord <- df_sub %>% arrange(sector_deg)
+  
+  x_knots <- c(df_ord$sector_deg, 360)
+  y_knots <- c(df_ord$total_activity_scaled, df_ord$total_activity_scaled[1])
+  
+  sp <- spline(x = x_knots, y = y_knots, n = 361, method = "periodic")
+  smooth_df <- data.frame(
+    sector_deg = sp$x,
+    total_activity_scaled = pmax(sp$y, 0),
+    series = "Total activity (min)",
+    stringsAsFactors = FALSE
+  )
+  
+  bars_df <- df_sub %>%
+    mutate(series = "Wind hours (%)")
+  
+  max_r <- max(c(df_sub$pct_hours, smooth_df$total_activity_scaled), na.rm = TRUE) * 1.12
+  peak_min <- max(df_sub$total_activity_min, na.rm = TRUE)
+  
+  ggplot() +
+    geom_col(
+      data = bars_df,
+      aes(x = sector_deg, y = pct_hours, fill = series),
+      width = 20,
+      alpha = 0.35,
+      color = "white",
+      linewidth = 0.3
+    ) +
+    geom_path(
+      data = smooth_df,
+      aes(x = sector_deg, y = total_activity_scaled, color = series),
+      linewidth = 1.15
+    ) +
+    geom_point(
+      data = df_sub,
+      aes(x = sector_deg, y = total_activity_scaled),
+      color = line_col,
+      size = 2
+    ) +
+    geom_text(
+      data = df_sub %>% filter(total_activity_min >= quantile(total_activity_min, 0.75, na.rm = TRUE)),
+      aes(x = sector_deg, y = total_activity_scaled, label = round(total_activity_min, 0)),
+      color = line_col,
+      size = 2.6,
+      vjust = -0.6
+    ) +
+    scale_fill_manual(name = NULL, values = setNames(bar_fill, "Wind hours (%)")) +
+    scale_color_manual(name = NULL, values = setNames(line_col, "Total activity (min)")) +
+    coord_polar(start = 0) +
+    scale_x_continuous(
+      limits = c(0, 360),
+      breaks = seq(0, 337.5, by = 22.5),
+      labels = dir_labels
+    ) +
+    scale_y_continuous(limits = c(0, max_r)) +
+    labs(
+      title = season_name,
+      subtitle = sprintf("Peak sector total = %.0f min", peak_min),
+      x = NULL,
+      y = "Wind share (%)"
+    ) +
+    theme_minimal() +
+    theme(
+      plot.title = element_text(face = "bold", size = 12),
+      plot.subtitle = element_text(size = 8.5, color = "grey35"),
+      axis.text.x = element_text(size = 8.5, face = "bold"),
+      panel.grid.minor = element_blank(),
+      legend.position = "bottom"
+    )
+}
+
+p_tot_spring <- make_wind_total_rose(
+  wind_total_df %>% filter(season == "Spring"),
+  "Spring (through June)",
+  bar_fill = "#7FBC8C",
+  line_col = "#006D5B"
+)
+
+p_tot_autumn <- make_wind_total_rose(
+  wind_total_df %>% filter(season == "Autumn"),
+  "Autumn (mid-August onward)",
+  bar_fill = "#E69F66",
+  line_col = "#B23A00"
+)
+
+p_tot_spring | p_tot_autumn
+
+# coast:
+
+wind_total_df_c <- dat_seasons_c %>%
+  filter(!is.na(wind_direction_10m), !is.na(activity_min)) %>%
+  mutate(
+    dir_shifted = (wind_direction_10m + 11.25) %% 360,
+    sector_idx = floor(dir_shifted / 22.5) + 1,
+    sector = factor(dir_labels[sector_idx], levels = dir_labels),
+    sector_deg = (sector_idx - 1) * 22.5
+  ) %>%
+  group_by(season, sector, sector_deg) %>%
+  summarise(
+    n_hours = n(),
+    total_activity_min = sum(activity_min, na.rm = TRUE),
+    .groups = "drop"
+  ) %>%
+  group_by(season) %>%
+  mutate(
+    pct_hours = 100 * n_hours / sum(n_hours),
+    scale_factor = max(pct_hours, na.rm = TRUE) / max(total_activity_min, na.rm = TRUE),
+    total_activity_scaled = total_activity_min * scale_factor
+  ) %>%
+  ungroup()
+
+make_wind_total_rose <- function(df_sub, season_name, bar_fill, line_col) {
+  df_ord <- df_sub %>% arrange(sector_deg)
+  
+  x_knots <- c(df_ord$sector_deg, 360)
+  y_knots <- c(df_ord$total_activity_scaled, df_ord$total_activity_scaled[1])
+  
+  sp <- spline(x = x_knots, y = y_knots, n = 361, method = "periodic")
+  smooth_df <- data.frame(
+    sector_deg = sp$x,
+    total_activity_scaled = pmax(sp$y, 0),
+    series = "Total activity (min)",
+    stringsAsFactors = FALSE
+  )
+  
+  bars_df <- df_sub %>%
+    mutate(series = "Wind hours (%)")
+  
+  max_r <- max(c(df_sub$pct_hours, smooth_df$total_activity_scaled), na.rm = TRUE) * 1.12
+  peak_min <- max(df_sub$total_activity_min, na.rm = TRUE)
+  
+  ggplot() +
+    geom_col(
+      data = bars_df,
+      aes(x = sector_deg, y = pct_hours, fill = series),
+      width = 20,
+      alpha = 0.35,
+      color = "white",
+      linewidth = 0.3
+    ) +
+    geom_path(
+      data = smooth_df,
+      aes(x = sector_deg, y = total_activity_scaled, color = series),
+      linewidth = 1.15
+    ) +
+    geom_point(
+      data = df_sub,
+      aes(x = sector_deg, y = total_activity_scaled),
+      color = line_col,
+      size = 2
+    ) +
+  #  geom_text(
+  #    data = df_sub %>% filter(total_activity_min >= quantile(total_activity_min, 0.75, na.rm = TRUE)),
+   #   aes(x = sector_deg, y = total_activity_scaled, label = round(total_activity_min, 0)),
+   #   color = line_col,
+   #   size = 2.6,
+   #   vjust = -0.6
+   # ) +
+    scale_fill_manual(name = NULL, values = setNames(bar_fill, "Wind hours (%)")) +
+    scale_color_manual(name = NULL, values = setNames(line_col, "Total activity (min)")) +
+    coord_polar(start = 0) +
+    scale_x_continuous(
+      limits = c(0, 360),
+      breaks = seq(0, 337.5, by = 22.5),
+      labels = dir_labels
+    ) +
+    scale_y_continuous(limits = c(0, max_r)) +
+    labs(
+      title = season_name,
+      subtitle = sprintf("Peak sector total = %.0f min", peak_min),
+      x = NULL,
+      y = "Wind share (%)"
+    ) +
+    theme_minimal() +
+    theme(
+      plot.title = element_text(face = "bold", size = 12),
+      plot.subtitle = element_text(size = 8.5, color = "grey35"),
+      axis.text.x = element_text(size = 8.5, face = "bold"),
+      panel.grid.minor = element_blank(),
+      legend.position = "bottom"
+    )
+}
+
+p_tot_spring_c <- make_wind_total_rose(
+  wind_total_df_c %>% filter(season == "Spring"),
+  "Spring",
+  bar_fill = "#7FBC8C",
+  line_col = "#006D5B"
+)
+
+p_tot_autumn_c <- make_wind_total_rose(
+  wind_total_df_c %>% filter(season == "Autumn"),
+  "Autumn",
+  bar_fill = "#E69F66",
+  line_col = "#B23A00"
+)
+
+p_tot_spring_c | p_tot_autumn_c
